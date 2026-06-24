@@ -1,0 +1,104 @@
+\section{Introduction}
+
+Sleep disorders are common clinical problems with consequences that extend beyond sleep quality to cardiovascular, neurocognitive, metabolic, and mortality risk. Among them, sleep-disordered breathing (SDB), including obstructive sleep apnea and hypopnea, is particularly important because respiratory events can fragment sleep, alter autonomic physiology, and require overnight physiological evidence for diagnosis and severity assessment. In routine sleep medicine, both sleep staging and respiratory-event scoring still rely heavily on expert review. This creates a practical bottleneck: high-quality labels are expensive, time consuming, and subject to inter-scorer variability, while the amount of unlabeled polysomnography (PSG) data collected in clinical laboratories continues to grow.
+
+PSG provides a natural multimodal view of sleep physiology. A single overnight study records brain activity signals (BAS), such as EEG and EOG, cardiac activity through ECG, and respiratory measurements such as effort belts and oxygen saturation. These signals are typically interpreted over 30-second epochs for sleep staging and event-level respiratory annotations according to established clinical scoring practice. The multimodal structure of PSG is clinically meaningful: BAS reflects sleep state and arousal, ECG captures autonomic and rhythm changes, and respiratory channels directly measure breathing disturbance. However, this same richness also makes automated analysis difficult, because channel availability, signal quality, and modality relevance can vary across cohorts, devices, and downstream tasks.
+
+Early deep learning systems for sleep analysis largely followed a supervised paradigm, training task-specific models directly from raw EEG, EOG, EMG, ECG, respiratory signals, or full PSG recordings. Models such as DeepSleepNet, U-Sleep, and SleepTransformer demonstrated that neural networks can learn useful sleep-stage representations and temporal context from physiological signals \cite{supratak2017deepsleepnet,perslev2021usleep,pham2022sleeptransformer}. Similarly, supervised SDB and apnea/hypopnea detectors have been developed from oximetry, ECG, respiratory channels, and multimodal PSG \cite{alarcon2023obstructive,rundo2023oxinet,yook2024deep}. Despite strong performance, these models usually require substantial labeled data, are often optimized for a single task, and may depend on a fixed channel configuration. These limitations are especially problematic in low-label settings, where training an end-to-end model from raw signals can overfit to cohort- or subject-specific patterns rather than learning transferable sleep physiology.
+
+Self-supervised and foundation-model approaches offer a way to use the large volume of unlabeled PSG data more effectively. Label-efficient sleep studies have shown that pretrained representations can reduce the number of labeled epochs required for downstream sleep staging \cite{yang2023contrawr,eldele2023ssl_sleep,jiang2021contrastive_sleep,apple2024label_efficient_sleep,li2025multiview_sleep}. SleepFM extends this idea from EEG-focused representation learning to multimodal PSG by aligning synchronized 30-second BAS, ECG, and respiratory epochs with contrastive learning \cite{thapa2024sleepfm}. Its leave-one-out objective encourages each modality to match the aggregate representation of the remaining modalities, producing embeddings that transfer to sleep staging and SDB detection. More recent SleepFM work further scales multimodal PSG foundation modeling to heterogeneous cohorts and disease-risk prediction \cite{thapa2026multimodal_sleepfm}. These studies motivate using frozen foundation-model embeddings as a label-efficient substrate for downstream sleep analysis.
+
+However, the common downstream protocol for SleepFM-style embeddings is still linear probing, typically by concatenating frozen modality embeddings and fitting logistic regression. This is useful for measuring linear separability, but it does not explicitly model nonlinear interactions among modalities or sample-specific differences in modality reliability. In apnea/hypopnea detection, for example, respiratory features may be most directly informative, but BAS and ECG can provide complementary evidence through arousal, sleep-stage context, and autonomic response. A fixed concatenation followed by a linear classifier cannot easily adapt the contribution of each modality for each epoch.
+
+In this work, we study a lightweight MLP gated fusion framework on top of frozen tri-modal SleepFM embeddings. We use pretrained SleepFM encoders to extract 512-dimensional respiratory, BAS/sleep-stage, and ECG embeddings for each 30-second PSG epoch, then train an MLP-based gating head that projects each modality into a shared space, assigns softmax-normalized sample-level modality weights, and classifies the fused representation. The framework keeps the encoders frozen, so it preserves the label efficiency and computational practicality of foundation-model pretraining while adding a nonlinear, sample-adaptive fusion layer. We evaluate the approach on a CinC 2018 PSG subset with subject-level train/validation/test splits of 40/5/30 subjects and label fractions of 5\%, 10\%, 25\%, 50\%, and 100\% of the labeled training subjects \cite{moody2018physionet}. Our experiments cover both apnea/hypopnea detection and sleep staging, and compare frozen SleepFM embeddings with logistic regression, MLP gated fusion, and end-to-end supervised raw-signal training.
+
+Our contributions are threefold. First, we extend downstream use of tri-modal SleepFM representations from linear probing to MLP gated neural fusion, enabling lightweight nonlinear integration of frozen PSG embeddings without retraining the foundation encoders. Second, we perform a subject-level label-efficiency comparison among logistic regression, MLP gated fusion, and supervised raw-signal training under matched splits and labeled-subject fractions. Third, we evaluate the transferability and complementarity of respiratory, BAS/sleep-stage, and ECG representations for both apnea/hypopnea detection and sleep staging, including modality-combination experiments and learned gate-weight analyses. We phrase our claims around this empirical setting: gated fusion improves over logistic probing in several full-label and low-label comparisons, but the best modality combination can vary by task, highlighting the need to analyze modality reliability rather than assuming that adding every modality is always optimal.
+
+\section{Related Work}
+\subsection{Supervised Models for Sleep Analysis}
+
+Early deep learning studies on sleep analysis mainly followed a supervised learning paradigm, where task-specific models were trained directly from EEG, EOG, EMG, cardiorespiratory signals, or full polysomnography (PSG) recordings. For sleep staging, DeepSleepNet combined convolutional and recurrent neural networks to capture local EEG patterns and temporal dependencies across epochs \cite{supratak2017deepsleepnet}. U-Sleep adopted a fully convolutional architecture and demonstrated robust sleep staging across heterogeneous clinical datasets and sampling rates \cite{perslev2021usleep}. SleepTransformer further introduced Transformer-based sequence modeling with interpretability and uncertainty estimation \cite{pham2022sleeptransformer}. For sleep-disordered breathing (SDB) detection, prior work has trained task-specific models using ECG, SpO$_2$, respiratory effort belts, nasal airflow, or multimodal PSG signals for apnea/hypopnea event detection, AHI estimation, and severity classification \cite{alarcon2023obstructive,rundo2023oxinet,yook2024deep}.
+
+These supervised models show that neural networks can extract clinically meaningful patterns from sleep physiological signals. However, they usually require large amounts of expert annotations, which are expensive and subject to inter-scorer variability. In addition, many models are optimized for a single task or a fixed channel configuration, limiting their transferability across datasets, devices, and downstream tasks. End-to-end supervised training is particularly vulnerable in low-label subject-level settings, where models can overfit to cohort-specific or subject-specific patterns instead of learning generalizable sleep physiology representations.
+
+\subsection{Self-Supervised and Foundation Models for Sleep Representation Learning}
+
+To reduce the dependence on manual labels, recent work has explored self-supervised representation learning for sleep signals. ContraWR proposed contrastive representation learning for EEG-based sleep staging and showed improved downstream performance under limited labels \cite{yang2023contrawr}. Eldele et al. systematically evaluated multiple self-supervised learning strategies for label-efficient sleep stage classification, demonstrating that pretraining on unlabeled sleep signals can outperform training from scratch when only a small fraction of labels is available \cite{eldele2023ssl_sleep}. Other methods have used contrastive learning, multi-view EEG representations, position prediction, masked modeling, and Siamese networks to learn robust sleep representations from unlabeled data \cite{jiang2021contrastive_sleep,apple2024label_efficient_sleep,li2025multiview_sleep}.
+
+More recently, sleep foundation models have extended self-supervised learning from single-modality EEG to multimodal PSG. SleepFM learns joint representations across brain activity signals (BAS), ECG, and respiratory signals by aligning synchronized 30-second PSG epochs through contrastive learning \cite{thapa2024sleepfm}. In particular, its leave-one-out contrastive objective aligns each modality with the aggregate representation of the remaining modalities, encouraging the model to capture shared sleep physiology across heterogeneous signals. Large-scale follow-up studies further extend PSG foundation models to heterogeneous cohorts and disease risk prediction \cite{thapa2026multimodal_sleepfm,hypnos2026sleep}.
+
+Despite these advances, most downstream evaluations of SleepFM-style representations rely on frozen embeddings followed by simple concatenation and logistic regression. This linear probing protocol is useful for measuring whether pretrained embeddings are linearly separable, but it is limited in modeling nonlinear interactions among modalities. Moreover, existing label-efficient sleep studies are often centered on EEG-only sleep staging, leaving the role of multimodal PSG fusion under low-label conditions insufficiently explored.
+
+\subsection{Multimodal Fusion and Modality Reliability in PSG}
+
+PSG contains complementary physiological information from neural, cardiac, and respiratory systems. Prior multimodal sleep studies have investigated how to combine EEG, EOG, EMG, ECG, SpO$_2$, and respiratory channels using multi-stream networks, attention-based late fusion, heterogeneous graph models, or supervised multimodal coordination \cite{msf_sleepnet2025,nap2025latefusion,graphsleep2025,sleepsmc2025}. Other work has studied missing or noisy modalities in sleep apnea detection, showing that model performance can vary substantially across modality combinations and signal quality conditions \cite{fayyaz2024missing_noisy_apnea,huttunen2022signal_combinations}.
+
+However, many existing multimodal methods train the entire model end-to-end for a specific task or assume a fixed modality configuration. In contrast, when high-quality pretrained PSG embeddings are already available, a more practical question is whether a lightweight downstream fusion head can exploit modality complementarity without retraining the full encoders. This question is especially important in low-label regimes, where large end-to-end models are costly to train and prone to overfitting.
+
+\subsection{Positioning of This Work}
+
+This work sits at the intersection of supervised sleep analysis, self-supervised PSG foundation models, and multimodal fusion. Unlike conventional supervised models, it keeps the large signal encoders frozen and studies how far pretrained SleepFM embeddings can transfer under subject-level label scarcity. Unlike standard SleepFM linear probing, it adds a lightweight MLP gated fusion head that can learn sample-adaptive modality weights. Unlike many task-specific multimodal fusion methods, it focuses on downstream fusion in an already aligned representation space, using apnea/hypopnea detection and sleep staging as complementary tests of respiratory, neural, and cardiac information.
+
+\section*{Brief Literature Notes}
+
+\paragraph{Supervised sleep staging and SDB detection.}
+DeepSleepNet is a classic raw-EEG sleep-staging baseline that combines convolutional feature extraction with recurrent temporal modeling \cite{supratak2017deepsleepnet}. U-Sleep and SleepTransformer show the strength of modern supervised sequence models for sleep staging, including cross-cohort robustness, interpretability, and uncertainty estimation \cite{perslev2021usleep,pham2022sleeptransformer}. For SDB, OxiNet demonstrates the diagnostic value of single-channel oximetry, while recent apnea/hypopnea event detectors show that deep learning can identify respiratory events and support severity classification \cite{rundo2023oxinet,yook2024deep}.
+
+\paragraph{Self-supervised and foundation models for sleep.}
+ContraWR and the label-efficient SSL benchmark by Eldele et al. provide the main EEG-focused evidence that pretraining can reduce dependence on manual sleep-stage labels \cite{yang2023contrawr,eldele2023ssl_sleep}. SleepFM is the central foundation-model reference because it aligns BAS, ECG, and respiratory PSG signals and evaluates frozen embeddings on downstream sleep tasks \cite{thapa2024sleepfm}. The later multimodal SleepFM disease-prediction study supports the broader claim that PSG foundation models can scale beyond single downstream classification tasks \cite{thapa2026multimodal_sleepfm}.
+
+\paragraph{Multimodal PSG fusion and modality reliability.}
+Multi-stream, attention-based, graph-based, and supervised-coordination methods motivate the idea that PSG modalities contain complementary but unequal information \cite{msf_sleepnet2025,nap2025latefusion,graphsleep2025,sleepsmc2025}. Missing- and noisy-modality studies further motivate sample-adaptive or reliability-aware fusion, especially for apnea detection where signal quality and available channels can vary \cite{fayyaz2024missing_noisy_apnea,huttunen2022signal_combinations}.
+
+\paragraph{Time-frequency and STFT representations.}
+Time-frequency sleep models motivate analyzing frequency-domain brain activity because sleep stages and respiratory-related arousals are often reflected in band-specific EEG/EOG changes. SleepInceptionNet evaluates raw and time-frequency EEG representations for single-epoch sleep staging, while MSDC-SSNet uses EEG/EOG time-frequency representations in an OSA-oriented sleep-staging model \cite{haghayegh2023sleepinceptionnet,wang2024msdc_ssnet}. These works support an optional EEG-STFT branch as a complementary view of BAS, while the main contribution here remains the frozen SleepFM embedding plus MLP gated fusion framework.
+
+\begin{thebibliography}{00}
+
+\bibitem{supratak2017deepsleepnet} A. Supratak, H. Dong, C. Wu, and Y. Guo, ``DeepSleepNet: a model for automatic sleep stage scoring based on raw single-channel EEG,'' IEEE Trans. Neural Syst. Rehabil. Eng., vol. 25, no. 11, pp. 1998--2008, Nov. 2017.
+
+\bibitem{perslev2021usleep} M. Perslev, S. Darkner, L. Kempfner, M. Nikolic, P. J. Jennum, and C. Igel, ``U-Sleep: resilient high-frequency sleep staging,'' npj Digit. Med., vol. 4, no. 1, Art. no. 72, Apr. 2021.
+
+\bibitem{pham2022sleeptransformer} H. Phan, K. Mikkelsen, O. Y. Ch\'en, P. Koch, A. Mertins, and M. De Vos, ``SleepTransformer: automatic sleep staging with interpretability and uncertainty quantification,'' IEEE Trans. Biomed. Eng., vol. 69, no. 8, pp. 2456--2467, Aug. 2022.
+
+\bibitem{alarcon2023obstructive} A. S. Alarc\'on, N. M. Madrid, R. Seepold, and J. A. Ortega, ``Obstructive sleep apnea event detection using explainable deep learning models for a portable monitor,'' Front. Neurosci., vol. 17, Art. no. 1155900, 2023.
+
+\bibitem{rundo2023oxinet} J. Levy, D. \'Alvarez, F. del Campo, and J. A. Behar, ``Deep learning for obstructive sleep apnea diagnosis based on single channel oximetry,'' Nat. Commun., vol. 14, Art. no. 4881, Aug. 2023.
+
+\bibitem{yook2024deep} S. Yook, D. Kim, C. Gupte, E. Y. Joo, and H. Kim, ``Deep learning of sleep apnea-hypopnea events for accurate classification of obstructive sleep apnea and determination of clinical severity,'' Sleep Med., vol. 114, pp. 211--219, Feb. 2024.
+
+\bibitem{yang2023contrawr} C. Yang, D. Xiao, M. B. Westover, and J. Sun, ``Self-supervised electroencephalogram representation learning for automatic sleep staging: model development and evaluation study,'' JMIR AI, vol. 2, Art. no. e46769, 2023.
+
+\bibitem{eldele2023ssl_sleep} E. Eldele, M. Ragab, Z. Chen, M. Wu, C.-K. Kwoh, and X. Li, ``Self-supervised learning for label-efficient sleep stage classification: a comprehensive evaluation,'' IEEE Trans. Neural Syst. Rehabil. Eng., vol. 31, pp. 1333--1342, 2023.
+
+\bibitem{jiang2021contrastive_sleep} X. Jiang, J. Zhao, B. Du, and Z. Yuan, ``Self-supervised contrastive learning for EEG-based sleep staging,'' unpublished.
+
+\bibitem{apple2024label_efficient_sleep} S. Lala, H. Goh, and C. Sandino, ``Label-efficient sleep staging using Transformers pretrained with position prediction,'' in Proc. IEEE First Int. Conf. Artif. Intell. Med. Health Care, 2024.
+
+\bibitem{li2025multiview_sleep} T. Yu, X. Hu, Y. He, W. Wu, Z. Gu, et al., ``Multi-view self-supervised learning enhances automatic sleep staging from EEG signals,'' IEEE Trans. Biomed. Eng., vol. 72, no. 10, pp. 3056--3070, Oct. 2025.
+
+\bibitem{thapa2024sleepfm} R. Thapa, B. He, M. R. Kjaer, H. Moore, G. Ganjoo, E. Mignot, and J. Zou, ``SleepFM: multi-modal representation learning for sleep across brain activity, ECG and respiratory signals,'' in Proc. Int. Conf. Mach. Learn., 2024, pp. 48019--48037.
+
+\bibitem{thapa2026multimodal_sleepfm} R. Thapa et al., ``A multimodal sleep foundation model for disease prediction,'' Nat. Med., vol. 32, pp. 752--762, 2026.
+
+\bibitem{hypnos2026sleep} J. F. Carter and L. Tarassenko, ``Next-token prediction learns generalisable representations of sleep physiology,'' unpublished.
+
+\bibitem{msf_sleepnet2025} J. Chen, X. Fan, R. Ge, J. Xiao, R. Wang, et al., ``Towards interpretable sleep stage classification with a multi-stream fusion network,'' BMC Med. Inform. Decis. Mak., vol. 25, Art. no. 164, 2025.
+
+\bibitem{nap2025latefusion} A. D. Rossi, J. van der Meer, M. H. Schmidt, C. L. A. Bassetti, L. Fiorillo, and F. D. Faraci, ``NAP: attention-based late fusion for automatic sleep staging,'' unpublished.
+
+\bibitem{graphsleep2025} X. Liu, ``A multimodal signal fusion and heterogeneous graph neural network-based algorithm for sleep stage classification,'' in Proc. Int. Conf. Biomed. Intell. Syst., 2025.
+
+\bibitem{sleepsmc2025} S. Ma, Y. Zhang, Y. Chen, H. Wang, Y. Jin, et al., ``SleepSMC: ubiquitous sleep staging via supervised multimodal coordination,'' in Proc. Int. Conf. Learn. Represent., 2025.
+
+\bibitem{fayyaz2024missing_noisy_apnea} H. Fayyaz, N. S. D'Souza, and R. Beheshti, ``Multimodal sleep apnea detection with missing or noisy modalities,'' unpublished.
+
+\bibitem{huttunen2022signal_combinations} R. Huttunen, T. Lepp\"anen, B. Duce, E. S. Arnardottir, S. Nikkonen, et al., ``A comparison of signal combinations for deep learning-based simultaneous sleep staging and respiratory event detection,'' IEEE Trans. Biomed. Eng., 2022.
+
+\bibitem{moody2018physionet} G. B. Moody, I. Moody, L. Villarroel, G. D. Clifford, and R. G. Mark, ``The PhysioNet/Computing in Cardiology Challenge 2018: detecting arousals during sleep,'' Comput. Cardiol., 2018.
+
+\bibitem{haghayegh2023sleepinceptionnet} S. Haghayegh, K. Hu, K. Stone, S. Redline, and E. Schernhammer, ``Automated sleep stages classification using convolutional neural network from raw and time-frequency electroencephalogram signals: systematic evaluation study,'' J. Med. Internet Res., vol. 25, Art. no. e40211, 2023.
+
+\bibitem{wang2024msdc_ssnet} X. Wang et al., ``Multimodal sleep staging network based on obstructive sleep apnea,'' Front. Comput. Neurosci., vol. 18, Art. no. 1505746, 2024.
+
+\end{thebibliography}

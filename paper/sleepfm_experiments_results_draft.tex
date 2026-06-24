@@ -1,0 +1,570 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\makeatletter
+\newcommand{\linebreakand}{%
+  \end{@IEEEauthorhalign}
+  \hfill\mbox{}\par
+  \mbox{}\hfill\begin{@IEEEauthorhalign}
+}
+\makeatother
+
+\title{Conference Paper Title*\\
+\thanks{Identify applicable funding agency here. If none, delete this.}
+}
+
+\author{\IEEEauthorblockN{1\textsuperscript{st} Yanhong Fan}
+\IEEEauthorblockA{\textit{Shanghai Advanced Research Institute} \\
+\textit{Chinese Academy of Sciences}\\
+Shanghai, China \\
+fanyanhong2025@sari.ac.cn}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Tianheng Xu}
+\IEEEauthorblockA{\textit{Shanghai Advanced Research Institute} \\
+\textit{Chinese Academy of Sciences}\\
+Shanghai, China \\
+xuth@sari.ac.cn}
+\linebreakand
+\IEEEauthorblockN{3\textsuperscript{rd} Yan Luo}
+\IEEEauthorblockA{\textit{Department of Anesthesiology} \\
+\textit{Ruijin Hospital, Shanghai Jiao Tong University} \\
+\textit{School of Medicine}\\
+Shanghai, China \\
+ly11087@rjh.com.cn}
+\and
+\IEEEauthorblockN{4\textsuperscript{th} Kai Ying}
+\IEEEauthorblockA{\textit{Space Intelligent Software Institute} \\
+\textit{School of Computer Science,} \\
+\textit{Shanghai Jiao Tong University}\\
+Shanghai, China \\
+yingkai0301@sjtu.edu.cn}
+\linebreakand
+\IEEEauthorblockN{5\textsuperscript{th} Nian Xiong}
+\IEEEauthorblockA{\textit{Department of Neurology} \\
+\textit{Union Hospital, Tongji Medical College,} \\
+\textit{Huazhong University of Science and Technology}\\
+Wuhan, China \\
+nianxiong@hust.edu.cn}
+}
+
+\maketitle
+
+\begin{abstract}
+Sleep is a multimodal physiological process reflected in respiratory, brain, and cardiac activity. Polysomnography (PSG) captures these signals, but downstream sleep analysis remains limited by costly expert labels and by the fact that different tasks depend on different physiological evidence. We develop a modality adaptive fusion framework that combines frozen pretrained respiratory, electroencephalography (EEG), and electrocardiography (ECG) encoders with a multi-layer perceptron (MLP) gated fusion head. The proposed method learns sample-specific modality weights from pretrained PSG embeddings without updating the signal encoders. We evaluate the framework on a CinC 2018 PSG subset for apnea/hypopnea (AH) detection and five-class sleep staging using subject-independent splits. Compared with combined logistic regression on concatenated frozen embeddings, the proposed method improves subject-level sleep staging performance (macro AUROC 0.848 versus 0.827 and macro AUPRC 0.583 versus 0.551) and also improves AH detection (macro AUROC 0.831 versus 0.826 and macro AUPRC 0.707 versus 0.695). Modality-combination and gate-weight analyses show that respiratory embeddings provide the most direct evidence for AH detection, whereas EEG-centered representations dominate sleep staging. Label-efficiency experiments further show that pretrained embeddings provide a strong low-label substrate, while gated fusion becomes more valuable as labeled subjects increase. This work demonstrates the value of adapting modality importance in pretrained PSG representations to better capture task-dependent sleep physiology.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Polysomnography, sleep analysis, apnea/hypopnea detection, sleep staging, pretrained encoders, modality adaptive fusion, gated fusion, label-efficient learning.
+\end{IEEEkeywords}
+
+
+
+
+\section{Introduction}
+
+Sleep disorders are common clinical problems with consequences for cardiovascular, neurocognitive, metabolic, and mortality risk \cite{medic2017sleep_disruption}. Sleep-disordered breathing (SDB), including apnea/hypopnea (AH) events, is especially important because abnormal breathing can fragment sleep and alter autonomic physiology, and population-level estimates suggest a substantial worldwide burden of obstructive sleep apnea \cite{benjafield2019global_osa,gottlieb2020osa_review}. In routine sleep medicine, sleep staging and respiratory-event scoring still depend heavily on expert review of overnight polysomnography (PSG). This creates a practical bottleneck: high-quality labels are expensive, time consuming, and subject to inter-scorer variability, while large volumes of unlabeled PSG data continue to accumulate in clinical laboratories \cite{rosenberg2013inter_scorer}.
+
+PSG provides a multimodal view of sleep physiology. In this work, we focus on respiratory signals, electroencephalography (EEG), and electrocardiography (ECG). These modalities measure different but related physiological systems: respiratory channels directly reflect breathing disturbance, EEG captures sleep state and arousal, and ECG records cardiac rhythm and autonomic response. Clinical scoring is commonly organized around 30\,s epochs for sleep staging and event annotations for respiratory abnormalities \cite{silber2007visual_scoring,berry2012scoring_respiratory_events}. The same multimodal structure that makes PSG clinically rich also makes automated analysis difficult, because signal quality, channel availability, and modality relevance can vary across subjects, devices, and downstream tasks.
+
+Supervised deep learning has improved sleep analysis by training task models from raw EEG, electrooculography (EOG), electromyography (EMG), ECG, respiratory signals, or full PSG recordings. For sleep staging, DeepSleepNet, U-Sleep, and SleepTransformer showed that neural networks can learn useful temporal patterns from physiological signals \cite{supratak2017deepsleepnet,perslev2021usleep,pham2022sleeptransformer}. For SDB and AH detection, supervised models have also been built from oximetry, ECG, respiratory channels, and multimodal PSG \cite{alarcon2023obstructive,rundo2023oxinet,yook2024deep}. However, these models usually require many expert labels, are often designed for one task, and may assume a fixed channel configuration. In low-label subject-level settings, training a full model from raw signals can overfit to cohort or subject patterns rather than learning transferable sleep physiology.
+
+Pretrained PSG encoders offer a practical way to reduce this dependence on labels. Prior label-efficient sleep studies show that self-supervised pretraining can improve downstream performance when only limited annotations are available \cite{yang2023contrawr,eldele2023ssl_sleep,jiang2021contrastive_sleep,apple2024label_efficient_sleep,li2025multiview_sleep}. Multimodal PSG representation learning, including SleepFM, further supports frozen respiratory, EEG, and ECG embeddings that encode shared sleep physiology across synchronized epochs \cite{thapa2024sleepfm,thapa2026multimodal_sleepfm}. Yet different tasks do not rely on the same modality evidence: AH detection should depend strongly on respiratory information, whereas sleep staging is centered on EEG structure with respiratory and ECG context. We therefore add a modality adaptive multi-layer perceptron (MLP) gated fusion head on top of frozen pretrained encoders. The head learns to combine respiratory, EEG, and ECG embeddings for each epoch without retraining the encoders, allowing the downstream classifier to adjust modality contributions according to task-related evidence.
+
+Our contributions are threefold. First, we propose a lightweight downstream framework that combines pretrained respiratory, EEG, and ECG encoders with an MLP gated fusion head for modality adaptive classification of frozen PSG embeddings. Second, we validate this encoder-fusion combination on AH detection and sleep staging using subject-level evaluation, label-efficiency analysis, and comparisons with combined logistic regression, random-embedding controls, and a supervised raw-signal EfficientNet baseline on the CinC 2018 PSG dataset \cite{ghassemi2018you_snooze}. Third, we analyze modality combinations and learned gate weights to show how task-dependent modality reliability shapes downstream performance, rather than assuming that a fixed fusion rule is optimal for every PSG task.
+
+\section{Related Work}
+\subsection{Supervised Models for Sleep Analysis}
+
+Supervised deep learning has been widely used for sleep analysis. For sleep staging, DeepSleepNet, U-Sleep, and SleepTransformer learn temporal representations from EEG or full PSG signals \cite{supratak2017deepsleepnet,perslev2021usleep,pham2022sleeptransformer}. For SDB and AH analysis, supervised models have used ECG, SpO$_2$, respiratory effort belts, nasal airflow, and multimodal PSG signals for event detection, apnea-hypopnea index (AHI) estimation, and severity classification \cite{alarcon2023obstructive,rundo2023oxinet,yook2024deep}. These methods show the value of neural signal modeling, but they usually depend on task-specific annotations and fixed input configurations. This limits their use when labels are scarce or when the downstream task depends on different modality evidence.
+
+\subsection{Self-Supervised and Foundation Models for Sleep Representation Learning}
+
+Self-supervised learning reduces the need for dense manual annotation by learning reusable sleep representations from unlabeled signals. Prior studies have used contrastive learning, multi-view EEG learning, position prediction, masked modeling, and Siamese objectives to improve label-efficient sleep staging \cite{yang2023contrawr,eldele2023ssl_sleep,jiang2021contrastive_sleep,apple2024label_efficient_sleep,li2025multiview_sleep}. More recent PSG foundation models extend this idea from single-modality EEG to multimodal recordings. SleepFM aligns respiratory, EEG, and ECG epochs through contrastive learning, and later work scales PSG representation learning to heterogeneous cohorts and disease prediction \cite{thapa2024sleepfm,thapa2026multimodal_sleepfm,hypnos2026sleep}. Most downstream use of these embeddings still relies on concatenation followed by logistic regression, which does not explicitly adapt modality contributions for each task or epoch.
+
+\subsection{Multimodal Fusion and Modality Reliability in PSG}
+
+PSG fusion methods have explored multi-stream networks, attention-based late fusion, heterogeneous graph models, and supervised multimodal coordination to combine EEG, EOG, EMG, ECG, SpO$_2$, and respiratory channels \cite{msf_sleepnet2025,nap2025latefusion,graphsleep2025,sleepsmc2025}. Related work on missing or noisy modalities also shows that performance can vary across signal combinations and data quality conditions \cite{fayyaz2024missing_noisy_apnea,huttunen2022signal_combinations}. These findings support the need to model modality reliability, but many methods train the full model end to end for one task. Our setting is different: pretrained PSG encoders are fixed, and the key question is how to adapt their frozen embeddings with a lightweight downstream fusion head.
+
+\subsection{Positioning of This Work}
+
+This work differs from prior downstream PSG studies in two main ways. First, it treats respiratory, EEG, and ECG embeddings as complementary views of sleep physiology rather than as a single static feature vector. Respiratory signals provide direct evidence of breathing disturbance, EEG reflects sleep state and arousal, and ECG captures autonomic responses that may accompany both respiratory events and sleep transitions. Second, it studies whether these physiological roles can be adapted to the target task by adding an MLP gated fusion head on top of frozen pretrained encoders. This design allows AH detection to emphasize respiratory evidence and sleep staging to rely more strongly on EEG-centered state structure, while still retaining contextual information from the other systems. Comprehensive downstream experiments test whether this task-dependent fusion of shared PSG physiology improves over fixed linear probing.
+
+
+\section{Method}
+
+\subsection{Preprocessing}
+
+Preprocessing strategy aims to preserve the physiological characteristics of raw PSG signals while organizing different recordings into consistent epoch level multimodal samples. Each PSG record is divided into consecutive non-overlapping 30\,s epochs, following the standard temporal resolution used in clinical sleep scoring. For each epoch, we retain three modality groups: respiratory signals, EEG signals, and ECG. The respiratory modality contains 3 channels that characterize breathing-related activity; the EEG modality contains 5 channels that capture brain activity relevant to sleep state assessment; and the ECG modality contains 1 channel measuring cardiac electrical activity.
+
+For epoch $i$, the resulting multimodal input is denoted as
+\begin{equation}
+    x_i =
+    \{x_i^{\mathrm{resp}}, x_i^{\mathrm{eeg}}, x_i^{\mathrm{ecg}}\},
+\end{equation}
+where $x_i^{\mathrm{resp}}\in\mathbb{R}^{3\times T}, x_i^{\mathrm{eeg}}\in\mathbb{R}^{5\times T}, x_i^{\mathrm{ecg}}\in\mathbb{R}^{1\times T}.$
+Here, $T$ denotes the number of time samples in a 30\,s window after signal standardization. The modalities are temporally aligned at the epoch level, so respiratory, EEG, and ECG segments from the same epoch describe the same physiological interval.
+
+Each epoch is associated with task-specific labels derived from clinical annotations. Although hypopnea is not the same as apnea, which is a complete cessation of airflow, both are core respiratory events in sleep apnea/hypopnea syndrome. Clinical diagnosis and severity grading are usually based on their combined calculation \cite{berry2012scoring_respiratory_events}. Therefore, for apnea/hypopnea detection, labels are binarized into Normal and AH classes. For sleep staging, epochs are assigned to one of five standard sleep-stage categories: Wake, N1, N2, N3, and REM. We therefore formulate downstream PSG analysis as epoch-level classification with label
+\begin{equation}
+    y_i \in \{1,\ldots,K\},
+\end{equation}
+where $K=2$ for apnea/hypopnea detection and $K=5$ for sleep staging. All training and evaluation splits are constructed at the participant level to avoid leakage between epochs from the same subject.
+
+\subsection{Cross-modal PSG Representation Learning}
+
+During the self-supervised pretraining phase, for each modality $m$, we use a one-dimensional EfficientNet encoder $f_m(\cdot)$ to transform the raw 30\,s signal into an epoch embedding as
+\begin{equation}
+    z_i^m = f_m(x_i^m),
+\end{equation}
+where $m\in\mathcal{M}=\{\mathrm{resp},\mathrm{eeg},\mathrm{ecg}\}$ and $z_i^m\in\mathbb{R}^{512}$. The three encoders follow the EfficientNet architecture \cite{tan2019efficientnet} and share the same template while using independent parameters. Each encoder begins with a temporal convolutional stem, followed by normalization and nonlinear activation. The main body consists of stacked mobile inverted bottleneck convolution blocks, which use pointwise expansion, depthwise temporal convolution, pointwise projection, and residual connections when dimensions match. Temporal max-pooling progressively reduces sequence length. A final $1\times1$ convolution, adaptive average pooling, and fully connected projection produce the 512-dimensional epoch embedding. This design provides an efficient local temporal feature extractor for PSG waveforms while keeping the respiratory, EEG, and ECG parameters separate.
+
+To align synchronized physiological views, the encoders are optimized with a leave-one-out contrastive objective. For each modality $m$, the positive target is computed from the remaining modalities from the same epoch as
+\begin{equation}
+    \bar{z}_i^{-m} =
+    \frac{1}{|\mathcal{M}|-1}
+    \sum_{\substack{n\in\mathcal{M}\\ n\neq m}} z_i^n,
+\end{equation}
+where $\bar{z}_i^{-m}$ denotes the average embedding of all modalities except $m$. All embeddings are normalized before similarity computation. Given a minibatch of $B$ epochs, the modality-to-context loss is defined as
+\begin{equation}
+    \mathcal{L}_m =
+    -\frac{1}{B}\sum_{i=1}^{B}
+    \log
+    \frac{
+    \exp(\mathrm{sim}(z_i^m,\bar{z}_i^{-m})/\tau)
+    }{
+    \sum_{j=1}^{B}
+    \exp(\mathrm{sim}(z_i^m,\bar{z}_j^{-m})/\tau)
+    },
+\end{equation}
+where $\mathrm{sim}(\cdot,\cdot)$ is cosine similarity and $\tau$ is the temperature. We also apply the symmetric direction from the leave-one-out context to the target modality. The representation learning loss is averaged over all modalities. This objective encourages respiratory, EEG, and ECG embeddings from the same 30\,s epoch to occupy nearby positions in the latent space, while treating unmatched epochs in the minibatch as negatives.
+
+\subsection{Frozen Embeddings and MLP Gated Fusion}
+
+For supervised downstream adaptation, the pretrained modality encoders are kept fixed and used as deterministic epoch-level feature extractors. No gradient is propagated into the EfficientNet encoders during downstream training. This design isolates task learning to a small fusion head, which improves computational efficiency and reduces the risk of overfitting when only a limited number of labeled subjects is available.
+
+The three embeddings are first transformed by modality projection blocks as
+\begin{equation}
+    h_i^m = \phi_m(z_i^m),
+\end{equation}
+where $m\in\mathcal{M}$ and $h_i^m\in\mathbb{R}^{256}$. Each projection block uses layer normalization, a Gaussian error linear unit (GELU), and dropout as
+\begin{equation}
+    \phi_m(z) =
+    \mathrm{Dropout}(
+    \mathrm{GELU}(
+    \mathrm{LayerNorm}(W_m z + b_m))),
+\end{equation}
+where $W_m$ and $b_m$ are trainable parameters. This projection maps all modality embeddings into a common 256-dimensional fusion space while preserving separate parameters for each modality.
+
+To estimate the relative contribution of each modality for a given epoch, we compute a scalar gate logit from each projected representation as
+\begin{equation}
+    g_i^m = q_m(h_i^m),
+\end{equation}
+where $q_m(\cdot)$ is a lightweight MLP with two hidden layers, 64 hidden units per layer, GELU activations, and dropout. The three gate logits are normalized with a softmax over modalities as
+\begin{equation}
+    \alpha_i^m =
+    \frac{\exp(g_i^m)}
+    {\sum_{n\in\mathcal{M}}\exp(g_i^n)},
+\end{equation}
+where $\alpha_i^m$ is the gate weight for modality $m$, $\alpha_i^m\geq0$, and $\sum_{m\in\mathcal{M}}\alpha_i^m=1$. The fused representation is then computed as
+\begin{equation}
+    h_i^{\mathrm{fused}} =
+    \sum_{m\in\mathcal{M}}\alpha_i^m h_i^m,
+\end{equation}
+where $h_i^{\mathrm{fused}}\in\mathbb{R}^{256}$ is the gated multimodal representation.
+
+The fused vector is passed to a two-layer MLP classifier as
+\begin{equation}
+    o_i = c(h_i^{\mathrm{fused}}),
+\end{equation}
+where $c(\cdot)$ maps the 256-dimensional fused vector to $K$ class logits and $o_i\in\mathbb{R}^{K}$. The final class probabilities are obtained as
+\begin{equation}
+    p_i = \mathrm{softmax}(o_i),
+\end{equation}
+where $p_i\in\mathbb{R}^{K}$ denotes the predicted class probability vector. This gated fusion head is more expressive than a linear probe on concatenated embeddings while remaining substantially smaller than a trainable PSG model. Fixed concatenation assumes that all modalities contribute through a static feature vector, whereas the proposed gating mechanism assigns sample-specific weights. Thus, the head can adapt the contribution of respiratory, EEG, and ECG embeddings for each epoch without updating the pretrained encoders.
+
+During downstream training, only the projection blocks, gate MLPs, and classifier are updated. The EfficientNet encoders remain fixed. The model is trained with cross-entropy loss as
+\begin{equation}
+    \mathcal{L}_{\mathrm{cls}}
+    =
+    -\frac{1}{N}\sum_{i=1}^{N}
+    \log p_{\theta}(y_i\mid x_i),
+\end{equation}
+where $N$ is the number of labeled training epochs and $p_{\theta}(y_i\mid x_i)$ is the predicted probability assigned to the annotated class. At inference, each 30\,s epoch is encoded by the frozen modality encoders, fused by the MLP gated fusion head, and assigned the class with the highest predicted probability. The learned modality weights $\alpha_i^m$ are retained for analysis, providing an interpretable epoch-level summary of how the classifier combines respiratory, EEG, and ECG information.
+
+
+\section{Experiments and Results}
+
+\subsection{Dataset and Experimental Setting}
+
+The proposed method was evaluated on the top 300 PSG subjects from CinC 2018 using subject-independent splits \cite{ghassemi2018you_snooze}. Table~\ref{tab:cinc_demographics} summarizes the pretraining, training, validation, and test partitions. The split contains 223 pretraining subjects, 40 labeled training subjects, 5 validation subjects, and 30 test subjects. All tasks were evaluated on non-overlapping subjects to avoid subject leakage. Each sample corresponds to a 30\,s PSG epoch. For sleep apnea analysis, labels were binarized as Normal versus AH. For sleep staging, epochs were classified into Wake, Stage 1, Stage 2, Stage 3, and REM.
+
+\begin{table*}[t]
+\centering
+\caption{\textbf{Cohort composition and epoch distribution.}
+Total sleep duration (TSD) is reported in minutes. Epochs are 30\,s windows. Normal and AH percentages are computed over all epochs in each split; TSD, Wake, and sleep-stage percentages are subject-level mean $\pm$ standard deviation. Sleep-stage percentages exclude Wake. Age and sex are not reported because they are not available in the local CinC header or split metadata.}
+\label{tab:cinc_demographics}
+\setlength{\tabcolsep}{9pt}
+\renewcommand{\arraystretch}{1.2}
+\large
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+ & pretrain & train & valid & test \\
+\hline
+Participants (count) & 223 & 40 & 5 & 30 \\
+Epochs (count) & 201,354 & 35,451 & 4,767 & 26,890 \\
+Duration (hours) & 1,678.0 & 295.4 & 39.7 & 224.1 \\
+\hline
+Normal epochs (\%) & 85.8 & 87.5 & 88.7 & 84.0 \\
+AH epochs (\%) & 14.2 & 12.5 & 11.3 & 16.0 \\
+\hline
+TSD (mins) & 373.1 $\pm$ 66.4 & 354.6 $\pm$ 97.6 & 346.9 $\pm$ 72.2 & 363.6 $\pm$ 63.0 \\
+Wake (mins) & 78.3 $\pm$ 55.9 & 88.5 $\pm$ 87.4 & 129.8 $\pm$ 94.5 & 84.6 $\pm$ 57.8 \\
+\hline
+Stage 1 (\%) & 18.7 $\pm$ 14.6 & 18.1 $\pm$ 17.1 & 25.8 $\pm$ 10.1 & 21.9 $\pm$ 16.1 \\
+Stage 2 (\%) & 52.3 $\pm$ 12.8 & 51.3 $\pm$ 12.9 & 46.0 $\pm$ 4.5 & 52.8 $\pm$ 13.7 \\
+Stage 3 (\%) & 13.9 $\pm$ 10.0 & 15.2 $\pm$ 10.5 & 15.2 $\pm$ 7.1 & 11.2 $\pm$ 10.0 \\
+REM (\%) & 15.1 $\pm$ 7.5 & 15.4 $\pm$ 9.3 & 13.1 $\pm$ 5.5 & 14.1 $\pm$ 6.6 \\
+\hline
+AH epoch burden (\%) & 14.1 $\pm$ 10.2 & 12.4 $\pm$ 9.7 & 11.6 $\pm$ 7.2 & 15.8 $\pm$ 11.1 \\
+\hline
+\end{tabular*}
+\end{table*}
+
+Experiments used the frozen respiratory, EEG, and ECG epoch embeddings produced by the encoders described in Method. The proposed method is the MLP gated fusion head, which projects available modality embeddings into a shared fusion space, estimates softmax-normalized modality weights, and classifies the fused representation. We compared it with combined logistic regression on concatenated frozen embeddings, evaluated modality subsets to test task-dependent complementarity, and used learned gate weights to inspect how the model allocates modality contributions. Additional controls included randomly initialized embeddings with matched downstream heads and a supervised raw-signal EfficientNet convolutional neural network (CNN) baseline for apnea/hypopnea detection.
+
+The primary performance measures were macro area under the receiver operating characteristic curve (AUROC) and macro area under the precision-recall curve (AUPRC). AUROC measures the ranking quality of class probabilities across sensitivity-specificity tradeoffs, whereas AUPRC is more sensitive to positive-class retrieval under class imbalance. Subject-level analyses compute these metrics separately for each test subject before summarization. For multi-class sleep staging, both metrics were computed in a one-versus-rest manner and macro-averaged across Wake, Stage 1, Stage 2, Stage 3, and REM.
+
+
+\subsection{Subject-Level Performance}
+
+Tables~\ref{tab:subject_apnea_macro_metrics} and~\ref{tab:subject_sleep_stage_macro_metrics} report subject-level test performance, where AUROC and AUPRC are first computed for each held-out subject and then summarized across subjects. This evaluation directly tests the learned fusion rule transfers beyond the labeled training participants. For apnea/hypopnea detection, the proposed method improves the subject-level mean over the combined logistic regression baseline in both AUROC and AUPRC.
+
+The improvement is more pronounced for sleep staging. The proposed method increases the subject-level mean AUROC from 0.827 to 0.848 and AUPRC from 0.551 to 0.583 over the logistic baseline. Because every test subject is evaluated independently before averaging, these gains indicate that the gated fusion head improves performance at the participant level rather than only after pooling epochs across subjects. The results support the cross-subject generalization of the proposed method and suggest that sample-specific nonlinear fusion can exploit respiratory, EEG, and ECG embeddings more effectively than static concatenation.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Subject-level apnea/hypopnea detection performance.}
+Proposed denotes the MLP gated fusion head, and Logistic denotes combined logistic regression on concatenated frozen embeddings. AUROC and AUPRC are computed per subject and then summarized.}
+\label{tab:subject_apnea_macro_metrics}
+\small
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\hline
+\textbf{Subject} & \multicolumn{2}{c}{\textbf{AUROC}} & \multicolumn{2}{c}{\textbf{AUPRC}} \\
+\cline{2-5}
+ & \shortstack{\textbf{Proposed}} & \shortstack{\textbf{Logistic}} & \shortstack{\textbf{Proposed}} & \shortstack{\textbf{Logistic}} \\
+\hline
+\textbf{S01} & 0.816 & 0.813 & 0.591 & 0.593 \\
+\textbf{S02} & 0.783 & 0.752 & 0.689 & 0.650 \\
+\textbf{S03} & 0.836 & 0.827 & 0.827 & 0.815 \\
+\textbf{S04} & 0.639 & 0.744 & 0.546 & 0.609 \\
+\textbf{S05} & 0.798 & 0.813 & 0.721 & 0.722 \\
+\textbf{S06} & 0.795 & 0.738 & 0.645 & 0.618 \\
+\textbf{S07} & 0.818 & 0.800 & 0.707 & 0.694 \\
+\textbf{S08} & 0.885 & 0.874 & 0.731 & 0.744 \\
+\textbf{S09} & 0.814 & 0.826 & 0.711 & 0.718 \\
+\textbf{S10} & 0.813 & 0.812 & 0.810 & 0.807 \\
+\textbf{S11} & 0.984 & 0.951 & 0.536 & 0.512 \\
+\textbf{S12} & 0.504 & 0.668 & 0.505 & 0.538 \\
+\textbf{S13} & 0.813 & 0.815 & 0.600 & 0.585 \\
+\textbf{S14} & 0.933 & 0.855 & 0.652 & 0.586 \\
+\textbf{S15} & 0.918 & 0.905 & 0.868 & 0.834 \\
+\textbf{S16} & 0.829 & 0.826 & 0.721 & 0.729 \\
+\textbf{S17} & 0.807 & 0.797 & 0.758 & 0.730 \\
+\textbf{S18} & 0.849 & 0.869 & 0.824 & 0.847 \\
+\textbf{S19} & 0.856 & 0.868 & 0.669 & 0.652 \\
+\textbf{S20} & 0.964 & 0.948 & 0.753 & 0.723 \\
+\textbf{S21} & 0.849 & 0.833 & 0.797 & 0.749 \\
+\textbf{S22} & 0.811 & 0.800 & 0.732 & 0.722 \\
+\textbf{S23} & 0.845 & 0.827 & 0.718 & 0.697 \\
+\textbf{S24} & 0.741 & 0.737 & 0.635 & 0.648 \\
+\textbf{S25} & 0.777 & 0.727 & 0.625 & 0.572 \\
+\textbf{S26} & 0.849 & 0.855 & 0.683 & 0.698 \\
+\textbf{S27} & 0.944 & 0.940 & 0.899 & 0.872 \\
+\textbf{S28} & 0.820 & 0.743 & 0.623 & 0.610 \\
+\textbf{S29} & 0.865 & 0.863 & 0.698 & 0.651 \\
+\textbf{S30} & 0.970 & 0.965 & 0.941 & 0.928 \\
+\hline
+\textbf{Mean} & \textbf{0.831} & 0.826 & \textbf{0.707} & 0.695 \\
+\textbf{Variance} & 0.009 & 0.005 & 0.011 & 0.010 \\
+\hline
+\end{tabular}
+}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Subject-level sleep staging performance.}
+Proposed denotes the MLP gated fusion head, and Logistic denotes combined logistic regression on concatenated frozen embeddings. AUROC and AUPRC are macro-averaged over the five sleep-stage classes for each subject.}
+\label{tab:subject_sleep_stage_macro_metrics}
+\small
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\hline
+\textbf{Subject} & \multicolumn{2}{c}{\textbf{AUROC}} & \multicolumn{2}{c}{\textbf{AUPRC}} \\
+\cline{2-5}
+ & \shortstack{\textbf{Proposed}} & \shortstack{\textbf{Logistic}} & \shortstack{\textbf{Proposed}} & \shortstack{\textbf{Logistic}} \\
+\hline
+\textbf{S01} & 0.744 & 0.694 & 0.499 & 0.435 \\
+\textbf{S02} & 0.859 & 0.842 & 0.533 & 0.506 \\
+\textbf{S03} & 0.922 & 0.903 & 0.740 & 0.705 \\
+\textbf{S04} & 0.845 & 0.858 & 0.520 & 0.514 \\
+\textbf{S05} & 0.871 & 0.858 & 0.639 & 0.606 \\
+\textbf{S06} & 0.812 & 0.793 & 0.478 & 0.434 \\
+\textbf{S07} & 0.861 & 0.834 & 0.450 & 0.479 \\
+\textbf{S08} & 0.889 & 0.863 & 0.699 & 0.628 \\
+\textbf{S09} & 0.832 & 0.793 & 0.630 & 0.552 \\
+\textbf{S10} & 0.871 & 0.849 & 0.652 & 0.609 \\
+\textbf{S11} & 0.890 & 0.872 & 0.669 & 0.632 \\
+\textbf{S12} & 0.870 & 0.817 & 0.655 & 0.566 \\
+\textbf{S13} & 0.861 & 0.837 & 0.602 & 0.573 \\
+\textbf{S14} & 0.873 & 0.862 & 0.680 & 0.654 \\
+\textbf{S15} & 0.825 & 0.812 & 0.459 & 0.417 \\
+\textbf{S16} & 0.830 & 0.852 & 0.623 & 0.585 \\
+\textbf{S17} & 0.781 & 0.738 & 0.480 & 0.439 \\
+\textbf{S18} & 0.854 & 0.815 & 0.588 & 0.538 \\
+\textbf{S19} & 0.918 & 0.907 & 0.765 & 0.754 \\
+\textbf{S20} & 0.825 & 0.888 & 0.444 & 0.563 \\
+\textbf{S21} & 0.875 & 0.867 & 0.662 & 0.622 \\
+\textbf{S22} & 0.839 & 0.788 & 0.578 & 0.518 \\
+\textbf{S23} & 0.873 & 0.852 & 0.576 & 0.544 \\
+\textbf{S24} & 0.796 & 0.778 & 0.445 & 0.446 \\
+\textbf{S25} & 0.711 & 0.628 & 0.362 & 0.319 \\
+\textbf{S26} & 0.909 & 0.887 & 0.674 & 0.633 \\
+\textbf{S27} & 0.901 & 0.888 & 0.596 & 0.551 \\
+\textbf{S28} & 0.711 & 0.675 & 0.496 & 0.434 \\
+\textbf{S29} & 0.864 & 0.860 & 0.584 & 0.577 \\
+\textbf{S30} & 0.915 & 0.901 & 0.724 & 0.686 \\
+\hline
+\textbf{Mean} & \textbf{0.848} & 0.827 & \textbf{0.583} & 0.551 \\
+\textbf{Variance} & 0.003 & 0.005 & 0.010 & 0.009 \\
+\hline
+\end{tabular}
+}
+\end{table}
+
+\subsection{Modality Complementarity}
+
+Table~\ref{tab:apnea_modality_complementarity} summarizes the proposed method across modality combinations for apnea/hypopnea detection. The strongest single-task result comes from the respiratory embedding alone, while the tri-modal respiratory-EEG-ECG setting remains close to this optimum. This pattern is physiologically coherent. Apnea and hypopnea are defined by breathing disturbance, so respiratory channels provide the most direct evidence for this endpoint. EEG and ECG mainly reflect downstream arousal and autonomic responses, which may be clinically relevant but are less specific to the respiratory event label used here.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Modality complementarity for apnea/hypopnea detection.}
+All rows use the proposed MLP gated fusion head when more than one modality is present. AUROC and AUPRC are macro-averaged.}
+\label{tab:apnea_modality_complementarity}
+\large
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{lcc}
+\hline
+\textbf{Modalities} & \shortstack{\textbf{AUROC}} & \shortstack{\textbf{AUPRC}} \\
+\hline
+\textbf{Respiratory} & \textbf{0.848} & \textbf{0.746} \\
+Respiratory-EEG-ECG & 0.841 & 0.720 \\
+Respiratory-EEG & 0.833 & 0.732 \\
+Respiratory-ECG & 0.822 & 0.717 \\
+ECG & 0.608 & 0.545 \\
+EEG & 0.590 & 0.539 \\
+EEG-ECG & 0.586 & 0.537 \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:sleep_stage_modality_complementarity} shows the corresponding sleep-staging results. In contrast to apnea/hypopnea detection, the best result comes from the respiratory-EEG combination, and EEG alone remains much stronger than respiratory-only or ECG-only embeddings. This pattern reflects the central role of EEG in sleep-state assessment, while respiratory signals provide additional context related to sleep disruption and breathing state. The full tri-modal setting is again close to the best task-specific subset, suggesting that ECG adds complementary autonomic information but can also introduce task-irrelevant variation for sleep-stage classification.
+
+Taken together, these results highlight an important distinction between task-specific optimization and foundation-model utility. A single downstream task may favor the modality that is most directly tied to its label, such as respiratory signals for apnea/hypopnea detection or EEG-centered combinations for sleep staging. A foundation representation, however, is intended to support multiple PSG analyses rather than maximize one endpoint in isolation. The tri-modal respiratory-EEG-ECG representation is not always the top single-task configuration, but it provides consistently strong performance across both respiratory-event detection and sleep staging. This supports the design choice of preserving complementary physiological systems in the pretrained embedding space and using a lightweight gated head to adapt their contributions for each task.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Modality complementarity for sleep staging.}
+All rows use the proposed MLP gated fusion head when more than one modality is present. AUROC and AUPRC are macro-averaged over Wake, Stage 1, Stage 2, Stage 3, and REM.}
+\label{tab:sleep_stage_modality_complementarity}
+\large
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{lcc}
+\hline
+\textbf{Modalities} & \shortstack{\textbf{AUROC}} & \shortstack{\textbf{AUPRC}} \\
+\hline
+\textbf{Respiratory-EEG} & \textbf{0.833} & \textbf{0.581} \\
+Respiratory-EEG-ECG & 0.831 & 0.576 \\
+EEG-ECG & 0.825 & 0.557 \\
+EEG & 0.816 & 0.540 \\
+Respiratory-ECG & 0.672 & 0.335 \\
+Respiratory & 0.623 & 0.298 \\
+ECG & 0.618 & 0.279 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Pretraining and Baseline Comparison}
+
+Table~\ref{tab:pretraining_baselines} compares the proposed method with frozen-embedding probes, random-embedding controls, and a supervised raw-signal baseline for apnea/hypopnea detection. Proposed denotes the Method section pipeline, where frozen pretrained respiratory, EEG, and ECG embeddings are classified by the MLP gated fusion head. Frozen-LogReg replaces the gated head with combined logistic regression on concatenated frozen embeddings. Frozen-MLP uses an MLP classifier on concatenated frozen embeddings without modality gates. Rand-LogReg, Rand-MLP, and Rand-Gate use randomly initialized embeddings with the corresponding downstream classifier to test whether classifier capacity alone explains the result. Supervised EfficientNet trains a supervised EfficientNet CNN directly from raw PSG epochs.
+
+The proposed method achieves the highest macro AUROC and remains competitive in macro AUPRC, while the random-embedding controls stay near chance. This separation indicates that the gain comes primarily from pretrained physiological representations rather than from downstream classifier capacity alone. Supervised EfficientNet performs worse than the frozen-embedding approaches despite using raw signals directly, highlighting the difficulty of learning robust apnea/hypopnea features from limited labeled subjects under class imbalance.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Pretraining and baseline comparison for apnea/hypopnea detection.}
+Frozen denotes frozen pretrained modality embeddings; Rand denotes randomly initialized embeddings; LogReg denotes combined logistic regression; Supervised EfficientNet denotes supervised raw-signal EfficientNet. AUROC and AUPRC are macro-averaged.}
+\label{tab:pretraining_baselines}
+\large
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcc}
+\hline
+\textbf{Method} & \textbf{AUROC} & \textbf{AUPRC} \\
+\hline
+\textbf{Proposed} & \textbf{0.841} & \textbf{0.720} \\
+Frozen-LogReg & 0.824 & 0.719 \\
+Frozen-MLP & 0.815 & 0.692 \\
+Rand-LogReg & 0.504 & 0.502 \\
+Rand-MLP & 0.500 & 0.500 \\
+Rand-Gate & 0.501 & 0.501 \\
+Supervised EfficientNet & 0.676 & 0.590 \\
+\hline
+\end{tabular}
+}
+\end{table}
+
+\subsection{Label Efficiency}
+
+Figures~\ref{fig:label_efficiency_auroc} and~\ref{fig:sleep_stage_label_efficiency} jointly show pretrained PSG embeddings and gated fusion behave under different annotation budgets. This result indicates that pretraining has already organized epoch-level signals into representations that are useful for downstream discrimination, reducing the need to learn task structure from scarce labels.
+
+As more labeled subjects become available, the proposed method becomes increasingly valuable. Additional supervision allows the projection and gate layers to adapt the shared physiological representation to task related evidence, assigning greater weight to the modalities that are informative for a given epoch and endpoint. The label-efficiency curves therefore support the intended division of labor. Pretraining supplies a robust low-label substrate, and MLP gated fusion uses increasing annotation to refine that substrate into task adaptive decisions.
+
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{Fig1.png}
+\caption{\textbf{Label efficiency across downstream tasks.}
+Macro AUROC is reported across labeled-subject fractions for apnea/hypopnea detection and sleep staging. Pretrained embeddings support strong low-label performance, while the proposed method benefits as additional labels enable task adaptive gated fusion.}
+\label{fig:label_efficiency_auroc}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{Fig2.pdf}
+\caption{\textbf{Label efficiency in five-class sleep staging.}
+Macro AUROC is reported across labeled-subject fractions. The curve highlights the transition from a strong pretrained embedding baseline to improved gated fusion as labeled data allow the model to adapt shared PSG representations to sleep-stage evidence.}
+\label{fig:sleep_stage_label_efficiency}
+\end{figure}
+
+
+\subsection{Gate Weight Analysis}
+
+The learned gate weights provide a model-level view of how the proposed method allocates modality contributions. Figure~\ref{fig:apnea_gate_weight_violin} shows that the respiratory branch receives the largest average weight for both AH and Normal epochs, followed by EEG and then ECG. The difference between AH and Normal respiratory weights is small, so the main observation is not event-specific switching but a stable preference for respiratory evidence in the apnea/hypopnea classifier.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{Fig2.png}
+\caption{\textbf{Gate-weight distribution for apnea/hypopnea detection.}
+Gate weights summarize the proposed method's modality allocation by epoch. Respiratory embeddings receive the largest weights, consistent with the direct role of breathing signals in AH detection.}
+\label{fig:apnea_gate_weight_violin}
+\end{figure}
+
+Figure~\ref{fig:sleep_stage_gate_weight_violin} shows the corresponding distribution for sleep staging. EEG receives the largest or near-largest weights across sleep stages, with the strongest emphasis in Stage 3. This is consistent with the reliance of sleep staging on EEG activity patterns and with the superior performance of EEG-centered modality combinations. These analyses should not be interpreted as causal physiological attribution, but they show that the proposed head learns task-aligned modality allocation rather than applying a fixed contribution from each signal group.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{Fig3.png}
+\caption{\textbf{Gate-weight distribution for sleep staging.}
+Gate weights are grouped by true sleep stage. The larger EEG contribution reflects the central role of brain activity in distinguishing sleep states, while respiratory and ECG embeddings provide complementary context.}
+\label{fig:sleep_stage_gate_weight_violin}
+\end{figure}
+
+Taken together, the two gate-weight analyses provide mechanistic support for the design of MLP gated fusion. For apnea/hypopnea detection, the model consistently emphasizes respiratory embeddings because the target event is defined by breathing disturbance. For sleep staging, the allocation shifts toward EEG embeddings because the discriminative structure is primarily neurophysiological, while respiratory and ECG embeddings contribute contextual information related to arousal and autonomic state. This task-dependent redistribution agrees with the modality-complementarity and label-efficiency results. Pretrained embeddings encode broad PSG physiology, and the gated fusion head learns how to expose the most relevant part of that shared representation for each downstream task.
+
+
+\section{Discussion and Conclusion}
+
+This study evaluates a lightweight strategy for adapting pretrained PSG encoders to downstream sleep analysis. Instead of retraining large signal encoders or treating all modalities as a fixed concatenated vector, the proposed method keeps respiratory, EEG, and ECG encoders frozen and learns an MLP gated fusion head on top of their epoch embeddings. The results show that this encoder-fusion design improves over combined logistic regression at the subject level, especially for sleep staging, and remains competitive for apnea/hypopnea detection. This suggests that pretrained PSG embeddings already contain useful physiological structure, while nonlinear gated fusion can better expose task-relevant evidence when labeled data are available.
+
+The experiments also show that modality usefulness is not uniform across tasks. For AH detection, respiratory embeddings provide the most direct evidence because the label is defined by breathing disturbance. EEG and ECG may still reflect arousal and autonomic response, but these signals are secondary to the respiratory event itself. For sleep staging, the strongest performance comes from EEG-centered combinations, which is consistent with the clinical role of EEG in distinguishing sleep states. At the same time, respiratory and ECG embeddings provide context related to sleep disruption and autonomic regulation. These findings support a central motivation of this work: multimodal PSG analysis should not assume that adding modalities is always beneficial, but should learn when each physiological system is informative.
+
+The label-efficiency results further clarify the role of pretraining and fusion. With limited labeled subjects, frozen pretrained embeddings provide a strong substrate, allowing simple linear probes to remain competitive. As supervision increases, the proposed method becomes more valuable because the gate and projection layers can learn how shared PSG representations should be adapted to each endpoint. This pattern is important for clinical sleep studies, where labeled cohorts are often smaller than the available unlabeled recordings. It suggests a practical path for downstream deployment: use large unlabeled PSG collections to learn broad physiological embeddings, then train compact fusion heads for specific clinical tasks.
+
+The learned gate weights provide a useful model-level view of this adaptation, but they should not be interpreted as causal physiological attribution. They indicate how the classifier allocates evidence within the learned representation space, not how each signal causes the clinical label. Still, the agreement between gate weights, modality-combination experiments, and known sleep physiology increases confidence that the model is not only fitting dataset-specific artifacts. The respiratory preference in AH detection and EEG preference in sleep staging both align with the expected clinical evidence for these tasks.
+
+Several limitations point to future work. The current evaluation uses a local subset of CinC 2018, so broader validation across institutions, acquisition systems, and patient populations is needed. The study focuses on AH detection and sleep staging; future work should test whether the same adaptive fusion principle transfers to arousal detection, periodic limb movements, disease-risk prediction, and other sleep phenotypes. It would also be useful to study missing or low-quality modalities explicitly, since real PSG recordings often vary in channel availability and signal quality. Finally, future models could combine the present gated fusion strategy with temporal sequence modeling across neighboring epochs, which may better capture sleep architecture and event evolution. Overall, this work shows that pretrained PSG encoders and modality adaptive fusion form a practical framework for label-efficient, physiology-aware sleep analysis.
+
+
+\clearpage
+\section*{Acknowledgment}
+
+
+\begin{thebibliography}{00}
+
+\bibitem{medic2017sleep_disruption} G. Medic, M. Wille, and M. E. H. Hemels, ``Short- and long-term health consequences of sleep disruption,'' Nat. Sci. Sleep, vol. 9, pp. 151--161, May 2017.
+
+\bibitem{gottlieb2020osa_review} D. J. Gottlieb and N. M. Punjabi, ``Diagnosis and management of obstructive sleep apnea: a review,'' JAMA, vol. 323, no. 14, pp. 1389--1400, Apr. 2020.
+
+\bibitem{benjafield2019global_osa} A. V. Benjafield, N. T. Ayas, P. R. Eastwood, R. Heinzer, M. S. M. Ip, et al., ``Estimation of the global prevalence and burden of obstructive sleep apnoea: a literature-based analysis,'' Lancet Respir. Med., vol. 7, no. 8, pp. 687--698, Aug. 2019.
+
+\bibitem{rosenberg2013inter_scorer} R. S. Rosenberg and S. Van Hout, ``The American Academy of Sleep Medicine inter-scorer reliability program: sleep stage scoring,'' J. Clin. Sleep Med., vol. 9, no. 1, pp. 81--87, Jan. 2013.
+
+\bibitem{silber2007visual_scoring} M. H. Silber, S. Ancoli-Israel, M. H. Bonnet, S. Chokroverty, M. M. Grigg-Damberger, et al., ``The visual scoring of sleep in adults,'' J. Clin. Sleep Med., vol. 3, no. 2, pp. 121--131, Mar. 2007.
+
+\bibitem{berry2012scoring_respiratory_events} R. B. Berry, R. Budhiraja, D. J. Gottlieb, D. Gozal, C. Iber, et al., ``Rules for scoring respiratory events in sleep: update of the 2007 AASM manual for the scoring of sleep and associated events,'' J. Clin. Sleep Med., vol. 8, no. 5, pp. 597--619, 2012.
+
+\bibitem{supratak2017deepsleepnet} A. Supratak, H. Dong, C. Wu, and Y. Guo, ``DeepSleepNet: a model for automatic sleep stage scoring based on raw single-channel EEG,'' IEEE Trans. Neural Syst. Rehabil. Eng., vol. 25, no. 11, pp. 1998--2008, Nov. 2017.
+
+\bibitem{perslev2021usleep} M. Perslev, S. Darkner, L. Kempfner, M. Nikolic, P. J. Jennum, and C. Igel, ``U-Sleep: resilient high-frequency sleep staging,'' npj Digit. Med., vol. 4, no. 1, Art. no. 72, Apr. 2021.
+
+\bibitem{pham2022sleeptransformer} H. Phan, K. Mikkelsen, O. Y. Ch\'en, P. Koch, A. Mertins, and M. De Vos, ``SleepTransformer: automatic sleep staging with interpretability and uncertainty quantification,'' IEEE Trans. Biomed. Eng., vol. 69, no. 8, pp. 2456--2467, Aug. 2022.
+
+\bibitem{alarcon2023obstructive} A. S. Alarc\'on, N. M. Madrid, R. Seepold, and J. A. Ortega, ``Obstructive sleep apnea event detection using explainable deep learning models for a portable monitor,'' Front. Neurosci., vol. 17, Art. no. 1155900, 2023.
+
+\bibitem{rundo2023oxinet} J. Levy, D. \'Alvarez, F. del Campo, and J. A. Behar, ``Deep learning for obstructive sleep apnea diagnosis based on single channel oximetry,'' Nat. Commun., vol. 14, Art. no. 4881, Aug. 2023.
+
+\bibitem{yook2024deep} S. Yook, D. Kim, C. Gupte, E. Y. Joo, and H. Kim, ``Deep learning of sleep apnea-hypopnea events for accurate classification of obstructive sleep apnea and determination of clinical severity,'' Sleep Med., vol. 114, pp. 211--219, Feb. 2024.
+
+\bibitem{yang2023contrawr} C. Yang, D. Xiao, M. B. Westover, and J. Sun, ``Self-supervised electroencephalogram representation learning for automatic sleep staging: model development and evaluation study,'' JMIR AI, vol. 2, Art. no. e46769, 2023.
+
+\bibitem{eldele2023ssl_sleep} E. Eldele, M. Ragab, Z. Chen, M. Wu, C.-K. Kwoh, and X. Li, ``Self-supervised learning for label-efficient sleep stage classification: a comprehensive evaluation,'' IEEE Trans. Neural Syst. Rehabil. Eng., vol. 31, pp. 1333--1342, 2023.
+
+\bibitem{jiang2021contrastive_sleep} X. Jiang, J. Zhao, B. Du, and Z. Yuan, ``Self-supervised contrastive learning for EEG-based sleep staging,'' unpublished.
+
+\bibitem{apple2024label_efficient_sleep} S. Lala, H. Goh, and C. Sandino, ``Label-efficient sleep staging using Transformers pretrained with position prediction,'' in Proc. IEEE First Int. Conf. Artif. Intell. Med. Health Care, 2024.
+
+\bibitem{li2025multiview_sleep} T. Yu, X. Hu, Y. He, W. Wu, Z. Gu, et al., ``Multi-view self-supervised learning enhances automatic sleep staging from EEG signals,'' IEEE Trans. Biomed. Eng., vol. 72, no. 10, pp. 3056--3070, Oct. 2025.
+
+\bibitem{thapa2024sleepfm} R. Thapa, B. He, M. R. Kjaer, H. Moore, G. Ganjoo, E. Mignot, and J. Zou, ``SleepFM: multi-modal representation learning for sleep across brain activity, ECG and respiratory signals,'' in Proc. Int. Conf. Mach. Learn., 2024, pp. 48019--48037.
+
+\bibitem{thapa2026multimodal_sleepfm} R. Thapa et al., ``A multimodal sleep foundation model for disease prediction,'' Nat. Med., vol. 32, pp. 752--762, 2026.
+
+\bibitem{hypnos2026sleep} J. F. Carter and L. Tarassenko, ``Next-token prediction learns generalisable representations of sleep physiology,'' unpublished.
+
+\bibitem{msf_sleepnet2025} J. Chen, X. Fan, R. Ge, J. Xiao, R. Wang, et al., ``Towards interpretable sleep stage classification with a multi-stream fusion network,'' BMC Med. Inform. Decis. Mak., vol. 25, Art. no. 164, 2025.
+
+\bibitem{nap2025latefusion} A. D. Rossi, J. van der Meer, M. H. Schmidt, C. L. A. Bassetti, L. Fiorillo, and F. D. Faraci, ``NAP: attention-based late fusion for automatic sleep staging,'' unpublished.
+
+\bibitem{graphsleep2025} X. Liu, ``A multimodal signal fusion and heterogeneous graph neural network-based algorithm for sleep stage classification,'' in Proc. Int. Conf. Biomed. Intell. Syst., 2025.
+
+\bibitem{sleepsmc2025} S. Ma, Y. Zhang, Y. Chen, H. Wang, Y. Jin, et al., ``SleepSMC: ubiquitous sleep staging via supervised multimodal coordination,'' in Proc. Int. Conf. Learn. Represent., 2025.
+
+\bibitem{fayyaz2024missing_noisy_apnea} H. Fayyaz, N. S. D'Souza, and R. Beheshti, ``Multimodal sleep apnea detection with missing or noisy modalities,'' unpublished.
+
+\bibitem{huttunen2022signal_combinations} R. Huttunen, T. Lepp\"anen, B. Duce, E. S. Arnardottir, S. Nikkonen, et al., ``A comparison of signal combinations for deep learning-based simultaneous sleep staging and respiratory event detection,'' IEEE Trans. Biomed. Eng., 2022.
+
+\bibitem{tan2019efficientnet} M. Tan and Q. Le, ``EfficientNet: Rethinking model scaling for convolutional neural networks,'' in Proc. Int. Conf. Mach. Learn. (ICML), PMLR, pp. 6105--6114, 2019.
+
+\bibitem{ghassemi2018you_snooze} M. M. Ghassemi, B. E. Moody, L. W. Lehman, C. Song, Q. Li, et al., ``You snooze, you win: the PhysioNet/Computing in Cardiology Challenge 2018,'' in Proc. Comput. Cardiol. Conf. (CinC), vol. 45, pp. 1--4, 2018.
+
+\end{thebibliography}
+
+\end{document}

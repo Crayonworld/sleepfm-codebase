@@ -1,0 +1,268 @@
+\section{实验与结果}
+
+\subsection{数据集与实验设置}
+
+我们在本地 CinC 2018 多导睡眠监测（polysomnography, PSG）子集上，采用受试者独立划分方式评估所提出的下游融合框架。表~\ref{tab:cinc_demographics} 总结了预训练、训练、验证和测试划分。该划分包含 223 名预训练受试者、40 名有标签训练受试者、5 名验证受试者和 30 名保留测试受试者。所有任务均在互不重叠的受试者上进行评估，以避免受试者泄漏。每个样本对应一个 30 秒 PSG 历元。对于睡眠呼吸暂停分析，标签被二值化为正常（Normal）与呼吸暂停/低通气（apnea/hypopnea, AH）。对于睡眠分期，历元被分类为清醒、1 期、2 期、3 期和 REM。
+
+\begin{table*}[t]
+\centering
+\caption{\textbf{人口统计学与睡眠历元汇总表。}
+AH：呼吸暂停/低通气；TSD：总睡眠时长。历元为 30 秒窗口。
+正常和 AH 历元百分比基于每个划分中的所有历元计算。
+TSD、清醒和睡眠分期百分比在受试者层面以均值 $\pm$ 标准差汇总。
+睡眠分期百分比仅基于睡眠历元计算，不包括清醒。
+年龄和性别未报告，因为本地 CinC 头文件或划分元数据中不包含这些信息。}
+\label{tab:cinc_demographics}
+\setlength{\tabcolsep}{9pt}
+\renewcommand{\arraystretch}{1.2}
+\large
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+ & 预训练 & 训练 & 验证 & 测试 \\
+\hline
+受试者数 & 223 & 40 & 5 & 30 \\
+历元数 & 201,354 & 35,451 & 4,767 & 26,890 \\
+时长（小时） & 1,678.0 & 295.4 & 39.7 & 224.1 \\
+\hline
+正常历元（\%） & 85.8 & 87.5 & 88.7 & 84.0 \\
+AH 历元（\%） & 14.2 & 12.5 & 11.3 & 16.0 \\
+\hline
+TSD（分钟） & 373.1 $\pm$ 66.4 & 354.6 $\pm$ 97.6 & 346.9 $\pm$ 72.2 & 363.6 $\pm$ 63.0 \\
+清醒（分钟） & 78.3 $\pm$ 55.9 & 88.5 $\pm$ 87.4 & 129.8 $\pm$ 94.5 & 84.6 $\pm$ 57.8 \\
+\hline
+1 期（\%） & 18.7 $\pm$ 14.6 & 18.1 $\pm$ 17.1 & 25.8 $\pm$ 10.1 & 21.9 $\pm$ 16.1 \\
+2 期（\%） & 52.3 $\pm$ 12.8 & 51.3 $\pm$ 12.9 & 46.0 $\pm$ 4.5 & 52.8 $\pm$ 13.7 \\
+3 期（\%） & 13.9 $\pm$ 10.0 & 15.2 $\pm$ 10.5 & 15.2 $\pm$ 7.1 & 11.2 $\pm$ 10.0 \\
+REM（\%） & 15.1 $\pm$ 7.5 & 15.4 $\pm$ 9.3 & 13.1 $\pm$ 5.5 & 14.1 $\pm$ 6.6 \\
+\hline
+AH 历元负担（\%） & 14.1 $\pm$ 10.2 & 12.4 $\pm$ 9.7 & 11.6 $\pm$ 7.2 & 15.8 $\pm$ 11.1 \\
+\hline
+\end{tabular*}
+\end{table*}
+
+所有基于 SleepFM 的实验均使用来自呼吸、BAS/睡眠分期和 ECG 分支的冻结三模态历元嵌入。主模型为 MLP 门控融合头。该模型将每个可用模态的嵌入投影到共享隐藏空间，预测经 softmax 归一化的模态权重，并对加权融合表示进行分类。我们将该模型与基于拼接冻结嵌入的联合逻辑回归探针进行比较。其他对照包括采用相同下游头的随机初始化嵌入对照，以及用于呼吸暂停/低通气检测的监督式原始信号 EfficientNet CNN 基线。
+
+主要性能指标为宏平均 AUROC 和宏平均 AUPRC。受试者工作特征（receiver operating characteristic, ROC）曲线衡量不同阈值下敏感性与特异性的权衡，AUROC 则概括类别概率的排序质量。精确率--召回率曲线（precision--recall curve, PRC）在类别不平衡场景下尤其具有信息量，因为它强调阳性预测值和敏感性；AUPRC 对该曲线进行概括。对于多类别睡眠分期，AUROC 和 AUPRC 以一对其余（one-versus-rest）的方式逐类计算，并在类别间进行宏平均。除非另有说明，下文结果分析均聚焦于宏平均 AUROC 和宏平均 AUPRC。
+
+\subsection{受试者层面性能}
+
+表~\ref{tab:subject_apnea_macro_metrics} 和表~\ref{tab:subject_sleep_stage_macro_metrics} 报告了受试者层面的测试性能，其中每名测试受试者先贡献一个 AUROC 值和一个 AUPRC 值，再计算受试者层面的均值和方差。对于呼吸暂停/低通气检测，MLP 门控融合取得了 0.831/0.707 的平均受试者层面 AUROC/AUPRC，而联合逻辑回归基线为 0.826/0.695。AUROC 的提升较为有限，但 AUPRC 的提升更明显，表明在 AH 类别不平衡条件下，门控头改善了阳性事件排序能力。
+
+对于睡眠分期，受试者层面的差异更大。MLP 门控融合达到 0.848/0.583 的平均 AUROC/AUPRC，而联合逻辑回归为 0.827/0.551。这表明非线性门控融合对于五分类睡眠分期任务尤其有用，因为在拼接的冻结嵌入空间中，类别边界并非完全线性可分。
+
+\begin{table}[t]
+\centering
+\caption{受试者层面的睡眠呼吸暂停检测性能。}
+\label{tab:subject_apnea_macro_metrics}
+\large
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\hline
+\textbf{受试者} & \multicolumn{2}{c}{\textbf{AUROC}} & \multicolumn{2}{c}{\textbf{AUPRC}} \\
+\cline{2-5}
+ & \shortstack{\textbf{MLP 门控}\\\textbf{融合}} & \shortstack{\textbf{联合}\\\textbf{逻辑回归}} & \shortstack{\textbf{MLP 门控}\\\textbf{融合}} & \shortstack{\textbf{联合}\\\textbf{逻辑回归}} \\
+\hline
+\textbf{S01} & 0.816 & 0.813 & 0.591 & 0.593 \\
+\textbf{S02} & 0.783 & 0.752 & 0.689 & 0.650 \\
+\textbf{S03} & 0.836 & 0.827 & 0.827 & 0.815 \\
+\textbf{S04} & 0.639 & 0.744 & 0.546 & 0.609 \\
+\textbf{S05} & 0.798 & 0.813 & 0.721 & 0.722 \\
+\textbf{S06} & 0.795 & 0.738 & 0.645 & 0.618 \\
+\textbf{S07} & 0.818 & 0.800 & 0.707 & 0.694 \\
+\textbf{S08} & 0.885 & 0.874 & 0.731 & 0.744 \\
+\textbf{S09} & 0.814 & 0.826 & 0.711 & 0.718 \\
+\textbf{S10} & 0.813 & 0.812 & 0.810 & 0.807 \\
+\textbf{S11} & 0.984 & 0.951 & 0.536 & 0.512 \\
+\textbf{S12} & 0.504 & 0.668 & 0.505 & 0.538 \\
+\textbf{S13} & 0.813 & 0.815 & 0.600 & 0.585 \\
+\textbf{S14} & 0.933 & 0.855 & 0.652 & 0.586 \\
+\textbf{S15} & 0.918 & 0.905 & 0.868 & 0.834 \\
+\textbf{S16} & 0.829 & 0.826 & 0.721 & 0.729 \\
+\textbf{S17} & 0.807 & 0.797 & 0.758 & 0.730 \\
+\textbf{S18} & 0.849 & 0.869 & 0.824 & 0.847 \\
+\textbf{S19} & 0.856 & 0.868 & 0.669 & 0.652 \\
+\textbf{S20} & 0.964 & 0.948 & 0.753 & 0.723 \\
+\textbf{S21} & 0.849 & 0.833 & 0.797 & 0.749 \\
+\textbf{S22} & 0.811 & 0.800 & 0.732 & 0.722 \\
+\textbf{S23} & 0.845 & 0.827 & 0.718 & 0.697 \\
+\textbf{S24} & 0.741 & 0.737 & 0.635 & 0.648 \\
+\textbf{S25} & 0.777 & 0.727 & 0.625 & 0.572 \\
+\textbf{S26} & 0.849 & 0.855 & 0.683 & 0.698 \\
+\textbf{S27} & 0.944 & 0.940 & 0.899 & 0.872 \\
+\textbf{S28} & 0.820 & 0.743 & 0.623 & 0.610 \\
+\textbf{S29} & 0.865 & 0.863 & 0.698 & 0.651 \\
+\textbf{S30} & 0.970 & 0.965 & 0.941 & 0.928 \\
+\hline
+\textbf{均值} & \textbf{0.831} & 0.826 & \textbf{0.707} & 0.695 \\
+\textbf{方差} & 0.009 & 0.005 & 0.011 & 0.010 \\
+\hline
+\end{tabular}
+}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{受试者层面的睡眠分期性能。}
+\label{tab:subject_sleep_stage_macro_metrics}
+\large
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\hline
+\textbf{受试者} & \multicolumn{2}{c}{\textbf{AUROC}} & \multicolumn{2}{c}{\textbf{AUPRC}} \\
+\cline{2-5}
+ & \shortstack{\textbf{MLP 门控}\\\textbf{融合}} & \shortstack{\textbf{联合}\\\textbf{逻辑回归}} & \shortstack{\textbf{MLP 门控}\\\textbf{融合}} & \shortstack{\textbf{联合}\\\textbf{逻辑回归}} \\
+\hline
+\textbf{S01} & 0.744 & 0.694 & 0.499 & 0.435 \\
+\textbf{S02} & 0.859 & 0.842 & 0.533 & 0.506 \\
+\textbf{S03} & 0.922 & 0.903 & 0.740 & 0.705 \\
+\textbf{S04} & 0.845 & 0.858 & 0.520 & 0.514 \\
+\textbf{S05} & 0.871 & 0.858 & 0.639 & 0.606 \\
+\textbf{S06} & 0.812 & 0.793 & 0.478 & 0.434 \\
+\textbf{S07} & 0.861 & 0.834 & 0.450 & 0.479 \\
+\textbf{S08} & 0.889 & 0.863 & 0.699 & 0.628 \\
+\textbf{S09} & 0.832 & 0.793 & 0.630 & 0.552 \\
+\textbf{S10} & 0.871 & 0.849 & 0.652 & 0.609 \\
+\textbf{S11} & 0.890 & 0.872 & 0.669 & 0.632 \\
+\textbf{S12} & 0.870 & 0.817 & 0.655 & 0.566 \\
+\textbf{S13} & 0.861 & 0.837 & 0.602 & 0.573 \\
+\textbf{S14} & 0.873 & 0.862 & 0.680 & 0.654 \\
+\textbf{S15} & 0.825 & 0.812 & 0.459 & 0.417 \\
+\textbf{S16} & 0.830 & 0.852 & 0.623 & 0.585 \\
+\textbf{S17} & 0.781 & 0.738 & 0.480 & 0.439 \\
+\textbf{S18} & 0.854 & 0.815 & 0.588 & 0.538 \\
+\textbf{S19} & 0.918 & 0.907 & 0.765 & 0.754 \\
+\textbf{S20} & 0.825 & 0.888 & 0.444 & 0.563 \\
+\textbf{S21} & 0.875 & 0.867 & 0.662 & 0.622 \\
+\textbf{S22} & 0.839 & 0.788 & 0.578 & 0.518 \\
+\textbf{S23} & 0.873 & 0.852 & 0.576 & 0.544 \\
+\textbf{S24} & 0.796 & 0.778 & 0.445 & 0.446 \\
+\textbf{S25} & 0.711 & 0.628 & 0.362 & 0.319 \\
+\textbf{S26} & 0.909 & 0.887 & 0.674 & 0.633 \\
+\textbf{S27} & 0.901 & 0.888 & 0.596 & 0.551 \\
+\textbf{S28} & 0.711 & 0.675 & 0.496 & 0.434 \\
+\textbf{S29} & 0.864 & 0.860 & 0.584 & 0.577 \\
+\textbf{S30} & 0.915 & 0.901 & 0.724 & 0.686 \\
+\hline
+\textbf{均值} & \textbf{0.848} & 0.827 & \textbf{0.583} & 0.551 \\
+\textbf{方差} & 0.003 & 0.005 & 0.010 & 0.009 \\
+\hline
+\end{tabular}
+}
+\end{table}
+
+\subsection{模态互补性}
+
+表~\ref{tab:apnea_modality_complementarity} 总结了不同模态组合下 MLP 门控融合在呼吸暂停/低通气检测中的结果。单独使用呼吸嵌入取得了最高的宏平均 AUROC 和宏平均 AUPRC，分别为 0.848 和 0.746。三模态的呼吸+BAS+ECG 设置取得了 0.841 的 AUROC 和 0.720 的 AUPRC。因此，尽管完整三模态表示仍然表现较强，但在该设置中加入 BAS 和 ECG 并未使呼吸暂停检测超过呼吸分支。这一模式在临床上是合理的，因为呼吸努力和氧饱和相关信息是 AH 事件最直接的信号，而 BAS 和 ECG 主要通过觉醒反应和自主神经反应提供间接证据。
+
+\begin{table}[t]
+\centering
+\caption{用于呼吸暂停/低通气检测的 MLP 门控融合模态互补性。BAS 表示 SleepFM 的睡眠分期/脑活动分支。}
+\label{tab:apnea_modality_complementarity}
+\large
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{lcc}
+\hline
+\textbf{模态} & \shortstack{\textbf{宏平均}\\\textbf{AUROC}} & \shortstack{\textbf{宏平均}\\\textbf{AUPRC}} \\
+\hline
+呼吸 & \textbf{0.848} & \textbf{0.746} \\
+呼吸 - BAS - ECG & 0.841 & 0.720 \\
+呼吸 - BAS & 0.833 & 0.732 \\
+呼吸 - ECG & 0.822 & 0.717 \\
+ECG & 0.608 & 0.545 \\
+BAS & 0.590 & 0.539 \\
+BAS - ECG & 0.586 & 0.537 \\
+\hline
+\end{tabular}
+\end{table}
+
+表~\ref{tab:sleep_stage_modality_complementarity} 展示了对应的睡眠分期结果。与呼吸暂停/低通气检测不同，最强的睡眠分期结果来自呼吸+BAS，宏平均 AUROC/AUPRC 为 0.833/0.581。三模态设置表现接近，为 0.831/0.576，而单独 BAS 仍显著强于仅呼吸或仅 ECG 的嵌入。这些结果支持了一个核心假设：模态效用具有任务依赖性，即呼吸信息主导 AH 检测，而以 BAS 为中心的组合对睡眠分期更具信息量。结果还表明，使用所有模态并不必然最优；与任务匹配的模态子集可以略微优于完整三模态组合。
+
+\begin{table}[t]
+\centering
+\caption{用于睡眠分期的 MLP 门控融合模态互补性。BAS 表示 SleepFM 的睡眠分期/脑活动分支。}
+\label{tab:sleep_stage_modality_complementarity}
+\large
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{lcc}
+\hline
+\textbf{模态} & \shortstack{\textbf{宏平均}\\\textbf{AUROC}} & \shortstack{\textbf{宏平均}\\\textbf{AUPRC}} \\
+\hline
+呼吸 - BAS & \textbf{0.833} & \textbf{0.581} \\
+呼吸 - BAS - ECG & 0.831 & 0.576 \\
+BAS - ECG & 0.825 & 0.557 \\
+BAS & 0.816 & 0.540 \\
+呼吸 - ECG & 0.672 & 0.335 \\
+呼吸 & 0.623 & 0.298 \\
+ECG & 0.618 & 0.279 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{预训练与基线比较}
+
+表~\ref{tab:pretraining_baselines} 比较了冻结 SleepFM 表示、随机对照表示以及用于呼吸暂停/低通气检测的监督式原始信号基线。SleepFM + MLP 门控融合取得了最高的宏平均 AUROC，为 0.841，高于 SleepFM + 逻辑回归的 0.824。两种 SleepFM 方法的宏平均 AUPRC 相近，门控融合为 0.720，逻辑回归为 0.719，而门控头将 AH F1 分数从 0.497 提升至 0.524。相比之下，随机对照表示接近随机水平，无论使用何种下游头，其宏平均 AUROC 和宏平均 AUPRC 均接近 0.50。这表明性能主要来自预训练 SleepFM 嵌入空间，而不仅仅来自下游分类器容量。
+
+监督式 EfficientNet CNN 基线达到 0.676/0.590 的宏平均 AUROC/AUPRC。尽管由于测试集以正常历元为主，其准确率较高，但在完整标签比较中，其 AH 召回率极低。这一现象凸显了在受试者层面标签有限时训练原始信号监督模型的风险，并支持将冻结的预训练 PSG 表示作为一种更具标签效率的基础表征。
+
+\begin{table}[t]
+\centering
+\caption{呼吸暂停/低通气检测中的预训练与基线比较。}
+\label{tab:pretraining_baselines}
+\large
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcc}
+\hline
+\textbf{方法} & \textbf{宏平均 AUROC} & \textbf{宏平均 AUPRC} \\
+\hline
+SleepFM - 逻辑回归 & 0.824 & 0.719 \\
+SleepFM - 拼接 MLP & 0.815 & 0.692 \\
+SleepFM - MLP 门控融合 & \textbf{0.841} & \textbf{0.720} \\
+随机对照 - 逻辑回归 & 0.504 & 0.502 \\
+随机对照 - 拼接 MLP & 0.500 & 0.500 \\
+随机对照 - MLP 门控融合 & 0.501 & 0.501 \\
+监督式 EffNet CNN & 0.676 & 0.590 \\
+\hline
+\end{tabular}
+}
+\end{table}
+
+\subsection{标签效率}
+
+图~\ref{fig:label_efficiency_auroc} 总结了不同有标签受试者比例下的宏平均 AUROC。低标签协议固定验证和测试受试者，仅在训练受试者中按 5\%、10\%、25\%、50\% 和 100\% 进行子采样。在 5\% 和 10\% 标签比例下，逻辑回归在宏平均 AUROC 上略微更稳定，尤其是在呼吸暂停/低通气检测任务中，门控头在不同随机种子之间的变化更大。从 25\% 开始，MLP 门控融合持续表现更强。对于呼吸暂停/低通气检测，门控融合相较逻辑回归的 AUROC 从 25\% 时的 0.737 提升到 0.780，从 50\% 时的 0.778 提升到 0.817，并从 100\% 时的 0.824 提升到 0.837。对于睡眠分期，在 25\%、50\% 和 100\% 时也出现相同模式，门控融合的 AUROC 分别达到 0.783、0.809 和 0.830，而逻辑回归分别为 0.770、0.791 和 0.823。
+
+宏平均 AUPRC 呈现相似但更具任务依赖性的模式。在呼吸暂停/低通气检测中，MLP 门控融合在 5\%、10\%、25\% 和 50\% 时提升了 AUPRC，而逻辑回归在 100\% 时略高。在睡眠分期中，MLP 门控融合在 5\% 和 10\% 时较低，但从 25\% 到 100\% 均更高。跨两个任务来看，监督式原始信号模型显著更不稳定，并且总体低于基于 SleepFM 嵌入的方法，尤其是在低标签设置下。这些结果表明，冻结的预训练 SleepFM 嵌入提供了一个强标签效率基线，而当有足够多的有标签受试者可用于估计非线性模态交互时，MLP 门控融合头会变得更有优势。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{Fig1.png}
+\caption{基于宏平均 AUROC 的标签效率分析，覆盖呼吸暂停/低通气检测和睡眠分期任务下的不同有标签受试者比例。}
+\label{fig:label_efficiency_auroc}
+\end{figure}
+
+\subsection{门控权重分析}
+
+学习得到的门控权重提供了一种样本层面的描述，用于刻画 MLP 门控融合头如何在各模态之间分配相对重要性。图~\ref{fig:apnea_gate_weight_violin} 展示了呼吸暂停/低通气任务中按模态划分的门控权重分布。在 AH 和正常历元中，呼吸分支均获得了最大的平均权重，约为 0.52；其次是 BAS/睡眠分期分支，约为 0.34；ECG 约为 0.13。AH 历元的呼吸权重略高于正常历元（0.524 对 0.522），但差异很小；主要观察结果是，呼吸暂停检测头始终最依赖呼吸表示。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{Fig2.png}
+\caption{呼吸暂停/低通气 MLP 门控融合模型中按模态划分的门控权重分布。}
+\label{fig:apnea_gate_weight_violin}
+\end{figure}
+
+图~\ref{fig:sleep_stage_gate_weight_violin} 展示了睡眠分期任务中对应的按模态分布。在该任务中，BAS/睡眠分期分支在各真实睡眠阶段中获得了最大的平均权重。该效应在 3 期最为明显，其中 BAS 权重约为 0.464，而呼吸和 ECG 权重分别约为 0.255 和 0.281。清醒、1 期、2 期和 REM 也将最大或接近最大的权重分配给 BAS，这与表~\ref{tab:sleep_stage_modality_complementarity} 中的模态互补性结果一致。这些门控权重分析应被解释为模型层面的关联，而非因果性的生理学解释；但它们表明，融合头学习到了任务依赖和阶段依赖的模态分配模式。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{Fig3.png}
+\caption{睡眠分期 MLP 门控融合模型中按模态划分的门控权重分布。}
+\label{fig:sleep_stage_gate_weight_violin}
+\end{figure}

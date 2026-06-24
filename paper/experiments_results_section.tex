@@ -1,0 +1,274 @@
+\section{Experiments and Results}
+
+\subsection{Dataset and Experimental Setting}
+
+We evaluated the proposed downstream fusion framework on a local CinC 2018 polysomnography (PSG) subset using subject-independent splits. Table~\ref{tab:cinc_demographics} summarizes the pretraining, training, validation, and test partitions. The split contains 223 pretraining subjects, 40 labeled training subjects, 5 validation subjects, and 30 held-out test subjects. All tasks were evaluated on non-overlapping subjects to avoid subject leakage. Each sample corresponds to a 30-s PSG epoch. For sleep apnea analysis, labels were binarized as Normal versus apnea/hypopnea (AH). For sleep staging, epochs were classified into Wake, Stage 1, Stage 2, Stage 3, and REM.
+
+\begin{table*}[t]
+\centering
+\caption{\textbf{Demographics and sleep-epoch summary table.}
+AH: Apnea/Hypopnea; TSD: Total Sleep Duration. Epochs are 30-s windows.
+Normal and AH epoch percentages are computed over all epochs in each split.
+TSD, Wake, and sleep-stage percentages are summarized at the subject level as mean $\pm$ standard deviation.
+Sleep-stage percentages are computed over sleep epochs only, excluding Wake.
+Age and sex are not reported because they are not available in the local CinC header or split metadata.}
+\label{tab:cinc_demographics}
+\setlength{\tabcolsep}{9pt}
+\renewcommand{\arraystretch}{1.2}
+\normalsize
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccc}
+\hline
+ & pretrain & train & valid & test \\
+\hline
+Participants (count) & 223 & 40 & 5 & 30 \\
+Epochs (count) & 201,354 & 35,451 & 4,767 & 26,890 \\
+Duration (hours) & 1,678.0 & 295.4 & 39.7 & 224.1 \\
+\hline
+Normal epochs (\%) & 85.8 & 87.5 & 88.7 & 84.0 \\
+AH epochs (\%) & 14.2 & 12.5 & 11.3 & 16.0 \\
+\hline
+TSD (mins) & 373.1 $\pm$ 66.4 & 354.6 $\pm$ 97.6 & 346.9 $\pm$ 72.2 & 363.6 $\pm$ 63.0 \\
+Wake (mins) & 78.3 $\pm$ 55.9 & 88.5 $\pm$ 87.4 & 129.8 $\pm$ 94.5 & 84.6 $\pm$ 57.8 \\
+\hline
+Stage 1 (\%) & 18.7 $\pm$ 14.6 & 18.1 $\pm$ 17.1 & 25.8 $\pm$ 10.1 & 21.9 $\pm$ 16.1 \\
+Stage 2 (\%) & 52.3 $\pm$ 12.8 & 51.3 $\pm$ 12.9 & 46.0 $\pm$ 4.5 & 52.8 $\pm$ 13.7 \\
+Stage 3 (\%) & 13.9 $\pm$ 10.0 & 15.2 $\pm$ 10.5 & 15.2 $\pm$ 7.1 & 11.2 $\pm$ 10.0 \\
+REM (\%) & 15.1 $\pm$ 7.5 & 15.4 $\pm$ 9.3 & 13.1 $\pm$ 5.5 & 14.1 $\pm$ 6.6 \\
+\hline
+AH epoch burden (\%) & 14.1 $\pm$ 10.2 & 12.4 $\pm$ 9.7 & 11.6 $\pm$ 7.2 & 15.8 $\pm$ 11.1 \\
+\hline
+\end{tabular*}
+\end{table*}
+
+All SleepFM-based experiments used frozen tri-modal epoch embeddings from the respiratory, BAS/sleep-stage, and ECG branches. The main model was an MLP gated fusion head. It projects each available modality embedding into a shared hidden space, predicts softmax-normalized modality weights, and classifies the weighted fused representation. We compared this model with a combined logistic-regression probe on concatenated frozen embeddings. Additional controls included randomly initialized embedding controls with the same downstream heads and a supervised raw-signal EfficientNet CNN baseline for apnea/hypopnea detection.
+
+The primary performance measures were macro AUROC and macro AUPRC. The receiver operating characteristic (ROC) curve measures sensitivity--specificity trade-offs across thresholds, and AUROC summarizes the ranking quality of class probabilities. The precision--recall curve (PRC) is particularly informative under class imbalance because it emphasizes positive predictive value and sensitivity; AUPRC summarizes this curve. For multi-class sleep staging, AUROC and AUPRC were computed per class in a one-versus-rest manner and macro-averaged across classes. Unless otherwise stated, the result analysis below focuses on macro AUROC and macro AUPRC.
+
+\subsection{Subject-Level Performance}
+
+Tables~\ref{tab:subject_apnea_macro_metrics} and~\ref{tab:subject_sleep_stage_macro_metrics} report subject-level test performance, where each test subject contributes one AUROC and one AUPRC value before computing the subject-level mean and variance. For apnea/hypopnea detection, MLP gated fusion achieved a mean subject-level AUROC/AUPRC of 0.831/0.707, compared with 0.826/0.695 for the combined logistic baseline. The gain is modest in AUROC but more visible in AUPRC, indicating that the gated head improves positive-event ranking under the AH class imbalance.
+
+For sleep staging, the subject-level difference was larger. MLP gated fusion reached a mean AUROC/AUPRC of 0.848/0.583, while combined logistic regression reached 0.827/0.551. This suggests that nonlinear gated fusion is especially useful for the five-class staging task, where class boundaries are not purely linearly separable in the concatenated frozen embedding space.
+
+\begin{table}[t]
+\centering
+\caption{Subject-level sleep apnea detection performance.}
+\label{tab:subject_apnea_macro_metrics}
+\normalsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\hline
+\textbf{Subject} & \multicolumn{2}{c}{\textbf{AUROC}} & \multicolumn{2}{c}{\textbf{AUPRC}} \\
+\cline{2-5}
+ & \shortstack{\textbf{MLP gated}\\\textbf{fusion}} & \shortstack{\textbf{Combined}\\\textbf{logistic}} & \shortstack{\textbf{MLP gated}\\\textbf{fusion}} & \shortstack{\textbf{Combined}\\\textbf{logistic}} \\
+\hline
+\textbf{S01} & 0.816 & 0.813 & 0.591 & 0.593 \\
+\textbf{S02} & 0.783 & 0.752 & 0.689 & 0.650 \\
+\textbf{S03} & 0.836 & 0.827 & 0.827 & 0.815 \\
+\textbf{S04} & 0.639 & 0.744 & 0.546 & 0.609 \\
+\textbf{S05} & 0.798 & 0.813 & 0.721 & 0.722 \\
+\textbf{S06} & 0.795 & 0.738 & 0.645 & 0.618 \\
+\textbf{S07} & 0.818 & 0.800 & 0.707 & 0.694 \\
+\textbf{S08} & 0.885 & 0.874 & 0.731 & 0.744 \\
+\textbf{S09} & 0.814 & 0.826 & 0.711 & 0.718 \\
+\textbf{S10} & 0.813 & 0.812 & 0.810 & 0.807 \\
+\textbf{S11} & 0.984 & 0.951 & 0.536 & 0.512 \\
+\textbf{S12} & 0.504 & 0.668 & 0.505 & 0.538 \\
+\textbf{S13} & 0.813 & 0.815 & 0.600 & 0.585 \\
+\textbf{S14} & 0.933 & 0.855 & 0.652 & 0.586 \\
+\textbf{S15} & 0.918 & 0.905 & 0.868 & 0.834 \\
+\textbf{S16} & 0.829 & 0.826 & 0.721 & 0.729 \\
+\textbf{S17} & 0.807 & 0.797 & 0.758 & 0.730 \\
+\textbf{S18} & 0.849 & 0.869 & 0.824 & 0.847 \\
+\textbf{S19} & 0.856 & 0.868 & 0.669 & 0.652 \\
+\textbf{S20} & 0.964 & 0.948 & 0.753 & 0.723 \\
+\textbf{S21} & 0.849 & 0.833 & 0.797 & 0.749 \\
+\textbf{S22} & 0.811 & 0.800 & 0.732 & 0.722 \\
+\textbf{S23} & 0.845 & 0.827 & 0.718 & 0.697 \\
+\textbf{S24} & 0.741 & 0.737 & 0.635 & 0.648 \\
+\textbf{S25} & 0.777 & 0.727 & 0.625 & 0.572 \\
+\textbf{S26} & 0.849 & 0.855 & 0.683 & 0.698 \\
+\textbf{S27} & 0.944 & 0.940 & 0.899 & 0.872 \\
+\textbf{S28} & 0.820 & 0.743 & 0.623 & 0.610 \\
+\textbf{S29} & 0.865 & 0.863 & 0.698 & 0.651 \\
+\textbf{S30} & 0.970 & 0.965 & 0.941 & 0.928 \\
+\hline
+\textbf{Mean} & \textbf{0.831} & 0.826 & \textbf{0.707} & 0.695 \\
+\textbf{Variance} & 0.009 & 0.005 & 0.011 & 0.010 \\
+\hline
+\end{tabular}
+}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Subject-level sleep staging performance.}
+\label{tab:subject_sleep_stage_macro_metrics}
+\normalsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\hline
+\textbf{Subject} & \multicolumn{2}{c}{\textbf{AUROC}} & \multicolumn{2}{c}{\textbf{AUPRC}} \\
+\cline{2-5}
+ & \shortstack{\textbf{MLP gated}\\\textbf{fusion}} & \shortstack{\textbf{Combined}\\\textbf{logistic}} & \shortstack{\textbf{MLP gated}\\\textbf{fusion}} & \shortstack{\textbf{Combined}\\\textbf{logistic}} \\
+\hline
+\textbf{S01} & 0.744 & 0.694 & 0.499 & 0.435 \\
+\textbf{S02} & 0.859 & 0.842 & 0.533 & 0.506 \\
+\textbf{S03} & 0.922 & 0.903 & 0.740 & 0.705 \\
+\textbf{S04} & 0.845 & 0.858 & 0.520 & 0.514 \\
+\textbf{S05} & 0.871 & 0.858 & 0.639 & 0.606 \\
+\textbf{S06} & 0.812 & 0.793 & 0.478 & 0.434 \\
+\textbf{S07} & 0.861 & 0.834 & 0.450 & 0.479 \\
+\textbf{S08} & 0.889 & 0.863 & 0.699 & 0.628 \\
+\textbf{S09} & 0.832 & 0.793 & 0.630 & 0.552 \\
+\textbf{S10} & 0.871 & 0.849 & 0.652 & 0.609 \\
+\textbf{S11} & 0.890 & 0.872 & 0.669 & 0.632 \\
+\textbf{S12} & 0.870 & 0.817 & 0.655 & 0.566 \\
+\textbf{S13} & 0.861 & 0.837 & 0.602 & 0.573 \\
+\textbf{S14} & 0.873 & 0.862 & 0.680 & 0.654 \\
+\textbf{S15} & 0.825 & 0.812 & 0.459 & 0.417 \\
+\textbf{S16} & 0.830 & 0.852 & 0.623 & 0.585 \\
+\textbf{S17} & 0.781 & 0.738 & 0.480 & 0.439 \\
+\textbf{S18} & 0.854 & 0.815 & 0.588 & 0.538 \\
+\textbf{S19} & 0.918 & 0.907 & 0.765 & 0.754 \\
+\textbf{S20} & 0.825 & 0.888 & 0.444 & 0.563 \\
+\textbf{S21} & 0.875 & 0.867 & 0.662 & 0.622 \\
+\textbf{S22} & 0.839 & 0.788 & 0.578 & 0.518 \\
+\textbf{S23} & 0.873 & 0.852 & 0.576 & 0.544 \\
+\textbf{S24} & 0.796 & 0.778 & 0.445 & 0.446 \\
+\textbf{S25} & 0.711 & 0.628 & 0.362 & 0.319 \\
+\textbf{S26} & 0.909 & 0.887 & 0.674 & 0.633 \\
+\textbf{S27} & 0.901 & 0.888 & 0.596 & 0.551 \\
+\textbf{S28} & 0.711 & 0.675 & 0.496 & 0.434 \\
+\textbf{S29} & 0.864 & 0.860 & 0.584 & 0.577 \\
+\textbf{S30} & 0.915 & 0.901 & 0.724 & 0.686 \\
+\hline
+\textbf{Mean} & \textbf{0.848} & 0.827 & \textbf{0.583} & 0.551 \\
+\textbf{Variance} & 0.003 & 0.005 & 0.010 & 0.009 \\
+\hline
+\end{tabular}
+}
+\end{table}
+
+\subsection{Modality Complementarity}
+
+Table~\ref{tab:apnea_modality_complementarity} summarizes the MLP gated fusion results for apnea/hypopnea detection across modality combinations. The respiratory embedding alone achieved the best macro AUROC and macro AUPRC, 0.848 and 0.746, respectively. The tri-modal respiratory+BAS+ECG setting achieved 0.841 AUROC and 0.720 AUPRC. Thus, although the full tri-modal representation remained strong, adding BAS and ECG did not improve apnea detection beyond the respiratory branch in this setting. This pattern is clinically plausible because respiratory effort and oxygen-related information are the most direct signals for AH events, whereas BAS and ECG provide indirect evidence through arousal and autonomic responses.
+
+\begin{table}[t]
+\centering
+\caption{MLP gated fusion modality complementarity for apnea/hypopnea detection. BAS denotes the SleepFM sleep-stage/brain-activity branch.}
+\label{tab:apnea_modality_complementarity}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{lcc}
+\hline
+\textbf{Modalities} & \textbf{Macro AUROC} & \textbf{Macro AUPRC} \\
+\hline
+Respiratory & \textbf{0.848} & \textbf{0.746} \\
+Respiratory + BAS + ECG & 0.841 & 0.720 \\
+Respiratory + BAS & 0.833 & 0.732 \\
+Respiratory + ECG & 0.822 & 0.717 \\
+ECG & 0.608 & 0.545 \\
+BAS & 0.590 & 0.539 \\
+BAS + ECG & 0.586 & 0.537 \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:sleep_stage_modality_complementarity} shows the corresponding sleep-staging results. In contrast to apnea/hypopnea detection, the strongest staging result came from respiratory+BAS, with macro AUROC/AUPRC of 0.833/0.581. The tri-modal setting was close at 0.831/0.576, while BAS alone remained substantially stronger than respiratory-only or ECG-only embeddings. These results support the central hypothesis that modality utility is task dependent: respiratory information dominates AH detection, whereas BAS-centered combinations are more informative for sleep staging. They also show that using all modalities is not automatically optimal; a task-matched subset can slightly outperform the full tri-modal combination.
+
+\begin{table}[t]
+\centering
+\caption{MLP gated fusion modality complementarity for sleep staging. BAS denotes the SleepFM sleep-stage/brain-activity branch.}
+\label{tab:sleep_stage_modality_complementarity}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{lcc}
+\hline
+\textbf{Modalities} & \textbf{Macro AUROC} & \textbf{Macro AUPRC} \\
+\hline
+Respiratory + BAS & \textbf{0.833} & \textbf{0.581} \\
+Respiratory + BAS + ECG & 0.831 & 0.576 \\
+BAS + ECG & 0.825 & 0.557 \\
+BAS & 0.816 & 0.540 \\
+Respiratory + ECG & 0.672 & 0.335 \\
+Respiratory & 0.623 & 0.298 \\
+ECG & 0.618 & 0.279 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Pretraining and Baseline Comparison}
+
+Table~\ref{tab:pretraining_baselines} compares frozen SleepFM representations with random-control representations and the supervised raw-signal baseline for apnea/hypopnea detection. SleepFM + MLP gated fusion obtained the highest macro AUROC, 0.841, exceeding SleepFM + logistic regression at 0.824. The two SleepFM methods had similar macro AUPRC values, 0.720 for gated fusion and 0.719 for logistic regression, while the gated head improved the AH F1 score from 0.497 to 0.524. In contrast, random-control representations stayed near chance, with macro AUROC and macro AUPRC close to 0.50 regardless of the downstream head. This indicates that the performance comes primarily from the pretrained SleepFM embedding space rather than only from downstream classifier capacity.
+
+The supervised EfficientNet CNN baseline reached a macro AUROC/AUPRC of 0.676/0.590. Although its accuracy was high because the test set was dominated by Normal epochs, its AH recall was extremely low in the full-label comparison. This behavior highlights the risk of training raw-signal supervised models under limited subject-level labels and supports using frozen pretrained PSG representations as a more label-efficient substrate.
+
+\begin{table}[t]
+\centering
+\caption{Pretraining and baseline comparison for apnea/hypopnea detection.}
+\label{tab:pretraining_baselines}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcc}
+\hline
+\textbf{Method} & \textbf{Macro AUROC} & \textbf{Macro AUPRC} \\
+\hline
+SleepFM + logistic & 0.824 & 0.719 \\
+SleepFM + concat MLP & 0.815 & 0.692 \\
+SleepFM + MLP gated fusion & \textbf{0.841} & \textbf{0.720} \\
+Random control + logistic & 0.504 & 0.502 \\
+Random control + concat MLP & 0.500 & 0.500 \\
+Random control + MLP gated fusion & 0.501 & 0.501 \\
+Supervised EffNet CNN & 0.676 & 0.590 \\
+\hline
+\end{tabular}
+}
+\end{table}
+
+\subsection{Label Efficiency}
+
+Figure~\ref{fig:label_efficiency_auroc} summarizes macro AUROC across labeled-subject fractions. The low-label protocol fixed the validation and test subjects and subsampled only the training subjects at 5\%, 10\%, 25\%, 50\%, and 100\%. At 5\% and 10\% labels, logistic regression was slightly more stable in macro AUROC, especially for apnea/hypopnea detection, where the gated head had larger variation across seeds. From 25\% onward, MLP gated fusion became consistently stronger. For apnea/hypopnea detection, gated fusion improved over logistic regression from 0.737 to 0.780 AUROC at 25\%, from 0.778 to 0.817 at 50\%, and from 0.824 to 0.837 at 100\%. For sleep staging, the same pattern appeared at 25\%, 50\%, and 100\%, with gated fusion reaching AUROC values of 0.783, 0.809, and 0.830, compared with 0.770, 0.791, and 0.823 for logistic regression.
+
+Figure~\ref{fig:sleep_stage_label_efficiency} isolates macro AUROC for the five-class sleep-staging task. With only 5\% and 10\% of labeled training subjects, the gap between logistic regression and MLP gated fusion was small, and the linear probe remained slightly higher. Once the labeled fraction reached 25\%, the gated fusion head began to benefit from the additional sleep-stage labels: AUROC increased from 0.770 to 0.783 at 25\%, from 0.791 to 0.809 at 50\%, and from 0.823 to 0.830 at 100\%. These gains are consistent with the subject-level results in Table~\ref{tab:subject_sleep_stage_macro_metrics}, suggesting that nonlinear fusion is particularly useful for separating the five sleep stages once enough labeled subjects are available.
+
+Macro AUPRC showed a similar but more task-dependent pattern. In apnea/hypopnea detection, MLP gated fusion improved AUPRC at 5\%, 10\%, 25\%, and 50\%, while logistic regression was slightly higher at 100\%. In sleep staging, MLP gated fusion was lower at 5\% and 10\% but higher from 25\% to 100\%. Across both tasks, the supervised raw-signal model was substantially less stable and generally below the SleepFM embedding approaches, especially in low-label settings. These results indicate that frozen pretrained SleepFM embeddings provide a strong label-efficient baseline, while the MLP gated fusion head becomes more beneficial once enough labeled subjects are available to estimate nonlinear modality interactions.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../outputs/tri_modal_sleepfm_experiments/label_efficiency/figures/macro_auroc_vs_label_fraction.pdf}
+\caption{Label-efficiency analysis using macro AUROC across labeled-subject fractions for apnea/hypopnea detection and sleep staging.}
+\label{fig:label_efficiency_auroc}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../outputs/tri_modal_sleepfm_experiments/label_efficiency/figures/sleep_stage_macro_auroc_vs_label_fraction.pdf}
+\caption{Sleep-staging label-efficiency analysis using macro AUROC across labeled-subject fractions.}
+\label{fig:sleep_stage_label_efficiency}
+\end{figure}
+
+\subsection{Gate Weight Analysis}
+
+The learned gate weights provide a sample-level description of how the MLP gated fusion head allocates relative importance across modalities. Figure~\ref{fig:apnea_gate_weight_violin} shows the apnea/hypopnea gate-weight distributions by modality. The respiratory branch received the largest average weight in both AH and Normal epochs, approximately 0.52, followed by the BAS/sleep-stage branch at approximately 0.34 and ECG at approximately 0.13. AH epochs had a slightly higher respiratory weight than Normal epochs (0.524 versus 0.522), but the difference was small; the main observation is that the apnea head consistently relied most on respiratory representations.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../outputs/tri_modal_sleepfm_experiments/gate_weight_analysis/figures/gate_weight_violin_plot.pdf}
+\caption{By-modality gate-weight distribution for the apnea/hypopnea MLP gated fusion model.}
+\label{fig:apnea_gate_weight_violin}
+\end{figure}
+
+Figure~\ref{fig:sleep_stage_gate_weight_violin} shows the corresponding by-modality distribution for sleep staging. In this task, the BAS/sleep-stage branch received the largest average weight across true stages. The effect was most pronounced in Stage 3, where the BAS weight reached approximately 0.464, compared with respiratory and ECG weights of approximately 0.255 and 0.281. Wake, Stage 1, Stage 2, and REM also assigned the largest or near-largest weights to BAS, consistent with the modality-complementarity results in Table~\ref{tab:sleep_stage_modality_complementarity}. These gate-weight analyses should be interpreted as model-level associations rather than causal physiological explanations, but they show that the fusion head learns task-dependent and stage-dependent modality allocation patterns.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../outputs/tri_modal_sleepfm_experiments/gate_weight_analysis/figures/sleep_stage_gate_weight_violin_plot.pdf}
+\caption{By-modality gate-weight distribution for the sleep-staging MLP gated fusion model.}
+\label{fig:sleep_stage_gate_weight_violin}
+\end{figure}
